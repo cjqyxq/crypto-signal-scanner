@@ -108,3 +108,10 @@
 ## Ветка state больше не перезаписывает код и настройки main (T-8)
 - Причина: шаг Restore делал `git checkout FETCH_HEAD -- .` и возвращал из ветки state все файлы, включая код, `settings.json` и workflow. Ветка state содержала их старые копии, потому что шаг Save не мог очистить индекс (`git rm -r --cached .` без `-f` падал с «staged content different…»), и в state попадали код/настройки.
 - Исправление: Restore восстанавливает только файлы состояния (json/txt в корне и `stats/`, кроме `settings.json`, `requirements.txt`, `cmc_rank_snapshot.json`). Save очищает индекс с `-f`, поэтому в state попадают только файлы состояния. Force-push ветки state сохранён. Расписание GitHub не возвращалось.
+
+## Аудит правил, PUMP_FADE 2 из 3, повтор BingX 100410, B-шорт в TRANSITION (11.12.2026)
+- Аудит: эффективные настройки последнего запуска (#27) совпали с main и с ожидаемым списком (5 live-моделей, рамп 1%/вес ×0.5, серия ×1.5 ≤2.5%, плечо A≤10×/B,C≤5×, защита −2/−3/−6.7% с override до 2026-12-11T00:00Z, 4 сигнала/день, only-A, partial_be, выход по времени 48/24/12, режимы BTC, шок 1.5%/3%, мин. стоп 2%, ATR, ликвидации ≤2/день, paper-модели). Устаревших значений не найдено. Ключ `PUBLIC_HALT:2026-12-10` в `notified` записан более ранним запуском 10.12 (≈18:12 МСК = 22:12 UTC+7), когда дневной убыток был ≤ −6.7%; при `halted=false` и override защиты он ни на что не влияет.
+- `pump_fade`: триггер слабости — 2 из 3 признаков (`min_signs`), объём < 75% (`vol_decline_ratio`), в журнал пишется `trigger_signs`.
+- `http_retry.py` + `scanner.http_json`: повтор GET BingX при 100410 (1/2/4 с + джиттер, бюджет сна 120 с), строка `bingx_retry:` в логе.
+- `b_short_transition`: live-исключение для B SHORT в TRANSITION (риск ≤1%, плечо ≤5×, пометка в Telegram); см. README.
+- Тесты: tests/test_http_retry.py, tests/test_b_short_transition.py, обновлён tests/test_pump_fade.py.
