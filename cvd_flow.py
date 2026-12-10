@@ -12,6 +12,8 @@ BingX public trades (/quote/trades) отдают только последние
 """
 import json
 import time
+
+import cvd_trades
 import urllib.parse
 import urllib.request
 from math import isfinite
@@ -62,6 +64,7 @@ class Provider:
         self.source = None
         self.consec_fail = 0
         self.disabled = not cfg.get('enabled', True)
+        self.flow = cvd_trades.FlowFeed(cfg)
 
     def get(self, symbol, frame):
         """Список {'t','c','v','tb'} закрытых и открытых свечей либо None (данных нет — молча пропускаем)."""
@@ -96,7 +99,7 @@ class Provider:
 
     def summary(self):
         return {'enabled': not self.disabled, 'fetches': self.fetches, 'ok': self.ok, 'source': self.source,
-                'errors': self.errors}
+                'errors': self.errors, 'trades': self.flow.summary()}
 
 
 def metrics(rows, anchor_t, frame, window_hours, cfg):
@@ -127,18 +130,66 @@ def agreement(side, slope):
     return 'AGREE' if (side == 'LONG' and slope > 0) or (side == 'SHORT' and slope < 0) else 'DISAGREE'
 
 
+def window_delta(rows, anchor_t, hours, frame='1h'):
+    """Сумма дельт (2*takerBuy - vol) за `hours` часов до свечи anchor_t включительно; (delta, volume) либо None."""
+    step = FRAME_MS[frame]
+    w = int(hours * 3_600_000 / step)
+    idx = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]['t'] == anchor_t), None)
+    if idx is None or idx + 1 < w:
+        return None
+    seg = rows[idx - w + 1: idx + 1]
+    vol = sum(r['v'] for r in seg)
+    return (sum(2 * r['tb'] - r['v'] for r in seg), vol) if vol > 0 else None
+
+
+def _dir(delta, vol, min_ratio=0.02):
+    r = delta / vol
+    return 'UP' if r >= min_ratio else ('DOWN' if r <= -min_ratio else 'FLAT')
+
+
+def agree_dir(side, d):
+    if d in (None, 'FLAT'):
+        return 'NA'
+    return 'AGREE' if (side.upper() == 'LONG') == (d == 'UP') else 'DISAGREE'
+
+
+def annotate_scales(provider, row, cfg):
+    """Часовые CVD: 4ч и 24ч (klines taker-buy 1h) + краткосрочный поток 30–60 мин (реальные aggTrades). Только пометки."""
+    out = {}
+    rows = provider.get(row['symbol'], '1h')
+    if rows:
+        anchor = (row['signal_open_ms'] // 3_600_000) * 3_600_000
+        for hrs in (4, 24):
+            w = window_delta(rows, anchor, hrs)
+            if w:
+                out[f'cvd{hrs}h_dir'] = _dir(*w)
+        if 'cvd4h_dir' in out:
+            out['cvd4h_agree'] = agree_dir(row['side'], out['cvd4h_dir'])
+    if cfg.get('short_flow', True) and provider is not None and getattr(provider, 'flow', None) is not None:
+        # краткосрочный поток имеет смысл только для «свежего» сигнала (последние ~2 часа)
+        if abs(time.time() * 1000 - row['signal_open_ms']) <= 3 * 3_600_000:
+            res = provider.flow.window(row['symbol'], int(time.time() * 1000), int(cfg.get('short_minutes', 60)))
+            d = cvd_trades.flag(res)
+            if d:
+                out.update(cvd1h_dir=d, cvd1h_agree=agree_dir(row['side'], d), cvd1h_src=res['src'], cvd1h_cov=res['cov_min'])
+    return out
+
+
 def annotate(provider, row, cfg):
     """Пометка сигнала для журнала/статистики; {} если данных нет. НИКОГДА не блокирует сигнал."""
     if provider is None:
         return {}
     frame = row.get('frame') if row.get('frame') in ('15m', '1h') else '1h'
+    out = {}
+    try:
+        out.update(annotate_scales(provider, row, cfg))
+    except Exception:
+        pass
     rows = provider.get(row['symbol'], frame)
-    if not rows:
-        return {}
-    m = metrics(rows, row['signal_open_ms'], frame, float(cfg.get('window_hours', 12)), cfg)
-    if not m:
-        return {}
-    return dict(m, cvd_agree=agreement(row['side'], m['cvd_slope']), cvd_frame=frame)
+    m = metrics(rows, row['signal_open_ms'], frame, float(cfg.get('window_hours', 12)), cfg) if rows else None
+    if m:
+        out.update(m, cvd_agree=agreement(row['side'], m['cvd_slope']), cvd_frame=frame)
+    return out
 
 
 # ---------- paper-модель CVD_DIVERGENCE_REV_1H (обе стороны) ----------

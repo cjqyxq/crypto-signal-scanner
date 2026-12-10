@@ -34,6 +34,29 @@ def pf_stats(rs):
             'wr_pct': round(100 * sum(1 for r in rs if r > 0) / n, 1) if n else None}
 
 
+WHATIF = (('EMA50 4H', 'f_ema50', 'PASS', 'FAIL'), ('EMA200 4H', 'f_ema200', 'PASS', 'FAIL'), ('RSI14 4H', 'f_rsi', 'PASS', 'FAIL'),
+          ('Supertrend 4H', 'f_st', 'PASS', 'FAIL'), ('Funding', 'funding_pass', 'PASS', 'FAIL'),
+          ('CVD 4ч', 'cvd4h_agree', 'AGREE', 'DISAGREE'), ('CVD 1ч', 'cvd1h_agree', 'AGREE', 'DISAGREE'),
+          ('ATR', 'atr_flag', 'OK', None), ('Шок BTC', 'shock', 'NONE', None), ('Грейд A', 'grade', 'A', None))
+
+
+def whatif(entries):
+    """{фильтр: {'pass': stats, 'fail': stats}}. Для ATR/шока/грейда «не прошли» = любое другое значение флага (кроме отсутствующего)."""
+    out = {}
+    for name, key, good, bad in WHATIF:
+        p_, f_ = [], []
+        for v in entries:
+            val = v.get(key)
+            if val in (None, 'NA', 'FLAT'):
+                continue
+            if val == good:
+                p_.append(v['r'])
+            elif bad is None or val == bad:
+                f_.append(v['r'])
+        out[name] = {'pass': pf_stats(p_), 'fail': pf_stats(f_)}
+    return out
+
+
 def _group(entries, key):
     out = {}
     for v in entries:
@@ -103,6 +126,9 @@ def build_summary(ps, now, weights=None, days=14):
                                'by_cvd_div': _group(vs, 'cvd_div'), 'by_funding_pass': _group(vs, 'funding_pass'), 'by_atr_flag': _group(vs, 'atr_flag'),
                                'by_exit_reason': _group(vs, 'exit_reason')} for m, vs in sorted(paper_models.items())},
             'funding_all': _group(live + tracked + paper, 'funding_pass'),
+            'cvd_scales': {'cvd4h_agree': _group(live + tracked + paper, 'cvd4h_agree'),
+                           'cvd1h_agree': _group(live + tracked + paper, 'cvd1h_agree')},
+            'whatif': whatif(live + tracked + paper),
             f'last_{days}d': {'sent': sent_total, 'sent_by_grade': grade_counts, 'blocked_by_reason': blocked},
             'weights': (weights or {}).get('models')}
 
