@@ -119,7 +119,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('account_report:', t)
         self.assertIn('type: boolean', t)
         self.assertIn('default: false', t)
-        self.assertIn("cron: '7,22,37,52 * * * *'", t)
+        self.assertNotIn('schedule:', t)   # расписание GitHub отключено пользователем (bfdec24); запуски — внешний cron-job.org
         self.assertIn('python account_report.py', t)
         self.assertIn("if: ${{ github.event_name == 'workflow_dispatch' && inputs.account_report }}", t)
         self.assertEqual(t.count("if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.account_report) }}"), 2)   # scan + save state
