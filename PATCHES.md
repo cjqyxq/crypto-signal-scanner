@@ -27,4 +27,29 @@
 - `tests/test_public_signals.py`: тесты скользящей статистики, весов, паузы/восстановления, порядка отправки, дневного лимита и сводки.
 
 ## Полу-live режим
-- Торговые сигналы: заголовок «🟢/🔴 ТОРГОВЫЙ СИГНАЛ», плечо ≤ 5× (позиция режется до депозит×5, при реальном риске < 50% плана — пропуск), риск ≤ 1% (веса 1% / 0.75% / 0.5%), дневной стоп −3%, максимум 4 сигнала в сутки. Код выставления ордеров по-прежнему отсутствует.
+- Торговые сигналы: заголовок «🟢/🔴 ТОРГОВЫЙ СИГНАЛ», плечо ≤ 5× (позиция режется до депозит×5, при реальном риске < 50% плана — пропуск), риск ≤ 2% (веса 2% / 1.5% / 1%), дневной стоп −4%, максимум 4 сигнала в сутки. Код выставления ордеров по-прежнему отсутствует.
+
+## Добавлено: low-priority live-модели и paper-only лонги
+- `settings.json`: `ROLLING_VWAP_REV_SHORT_15M`, `WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER` в `active_models` с риском 1% (`low_priority_models`), `paper_only_models` (`VP_SUPPORT_LONG_1H`, `OVERSOLD_HL_BREAK_LONG_1H`), правило промоута (`promote_min_trades`/`promote_min_pf`).
+- `new_longs.py` (новый): расчёт двух paper-only лонгов; `scanner.py` добавляет их кандидатов в журнал; `paper_journal.py`: сроки удержания и регэксп дубликатов для новых имён.
+- `public_signals.py`: paper-only модели отслеживаются в `state.public_signals.paper` (режим BTC 4H, шок, ATR записываются, не блокируют) и не расходуют слоты/бюджет.
+
+## Добавлено: грейд, шок BTC, ATR, выход по времени, статистика
+- `public_signals.py`: `grade_signal` (A/B/C; C и, при `only_a_signals`, B — только в бумажный журнал), `btc_shock`, `atr_pct`/`atr_flag`, `time_exit_bars`/`apply_time_exit`, приоритет слотов «оригинальные модели → грейд → вес».
+- `public_stats.py` (новый): суточные файлы `stats/daily/*.json`, `stats/summary.json`, суточный текст отчёта.
+- `paper_journal.py`: константа `TIME_EXIT_REASON` (по умолчанию `'timeout'`); `scanner.py` ставит `'time_exit'` и подменяет `HOLDS` моделей публичной сборки значениями из `settings.json → time_exit` (в т.ч. `MTF_LAB_WEEKLY_FLIP_SHORT_1H`: 72 → 24 свечи).
+- `.github/workflows/skan.yml`: в ветку `state` сохраняется и каталог `stats/`.
+- Тесты: `tests/test_public_extras.py`, `tests/test_new_longs.py`.
+
+## Добавлено: CVD-прокси (paper-only)
+- `cvd_flow.py` (новый): taker-buy klines Binance (futures → зеркало спота), метрики CVD, аннотации сигналов, paper-модель `CVD_DIVERGENCE_REV_1H`; провайдер с кэшем, лимитом запросов и фолбэком.
+- `scanner.py`: создаёт провайдер, считает модель для первых 12 монет; `paper_journal.py`: срок удержания и регэксп дубликатов для `CVD_`.
+- `public_signals.py`: пометки `cvd_*` в `sent`/`virtual`/`paper` (live не блокируется), `settings.json → cvd`, модель добавлена в `paper_only_models`.
+- `settings.json` приведён в соответствие с кодом (5 live-моделей, paper-only, все блоки настроек).
+- Тесты: `tests/test_cvd_flow.py`; `tests/test_weak_short_paper.py` — проверка сроков удержания ослаблена (их подменяет time_exit).
+
+## Изменение риска (t28u)
+- `risk_pct` 2% (было 1%), веса ⭐ 2% / плюс 1.5% / минус 1%; до 10 сделок: оригинальные шорты 2%, лонг 1.5%; `ROLLING_VWAP_REV_SHORT_15M` и `WEAK_BREAKDOWN…` — 1%; дневной лимит −4% (было −3%). 4 сигнала/сутки и плечо ≤ 5× без изменений. Тесты обновлены (+`RiskScaleTests`).
+
+## Разгон риска (t30u)
+- `public_signals.py`: `ramp_stage` (устойчивый счётчик закрытых live-сигналов `state.public_signals.ramp`), `apply_ramp` (риски и веса × `risk_ramp.factor`), `stage_line`; этап в сигнале, недельной сводке и `public_signals_latest.json → risk_stage`. Настройки `settings.json → risk_ramp` (`trades_threshold`=10, `factor`=0.5, `force_stage`, `offset`, `enabled`). Тесты: `RampTests`.

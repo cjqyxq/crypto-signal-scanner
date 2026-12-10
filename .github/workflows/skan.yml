@@ -64,5 +64,6 @@ jobs:
           git rm -r -q --cached . || true
           STATE_FILES=$(ls *.json *.txt 2>/dev/null | grep -v -E '^(requirements|cmc_rank_snapshot|settings)' || true)
           git add -f $STATE_FILES
+          if [ -d stats ]; then git add -f stats; fi
           git commit -q -m "state $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git push -q --force origin state-new:state
