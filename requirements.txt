@@ -1,0 +1,2 @@
+# Зависимостей нет: сканер использует только стандартную библиотеку Python 3.12.
+# No third-party dependencies: the scanner uses the Python 3.12 standard library only.
