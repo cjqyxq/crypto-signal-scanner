@@ -402,6 +402,16 @@ class WeightedPrepareTests(PrepareTests):
         self.assertIn('Риск: $8.80 (11.00% от $80)', text)
         self.assertAlmostEqual(st['public_signals']['sent']['cap']['risk_pct'], 11.0, places=2)
 
+    def test_weights_recomputed_when_settings_change_and_never_above_cap(self):
+        st = {'notified': {}, 'public_signals': {'sent': {}, 'virtual': {}, 'skip_log': [], 'seen_skips': {},
+                                                 'weights': {'day': ps.datetime.fromtimestamp(NOW / 1000, ps.timezone.utc).strftime('%Y-%m-%d'),
+                                                             'models': {SHORT_A: {'risk_pct': 2.0, 'n': 0, 'paused': False,
+                                                                                  'priority': False}}}}}
+        (notes, rep), st = self.run_prepare([row()], state=st)      # старые веса (2%) с другими настройками -> пересчёт
+        self.assertEqual(st['public_signals']['weights']['models'][SHORT_A]['risk_pct'], 1.0)
+        self.assertIn('Риск: $0.80 (1.00% от $80)', notes[0][1])
+        self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 2.0}}}, SHORT_A, S)['risk_pct'], 1.0)
+
     def test_weekly_summary_monday_once(self):
         monday = NOW + 3 * ps.DAY_MS                    # NOW — пятница
         st = self.state_with(**{SHORT_A: [1.0] * 11})

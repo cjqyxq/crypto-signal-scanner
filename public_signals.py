@@ -320,7 +320,7 @@ def model_weight(weights, model, s):
         return {'risk_pct': float(s['risk_pct']), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
     o = (weights or {}).get('models', {}).get(model)
     if o:
-        return o
+        return dict(o, risk_pct=min(float(o.get('risk_pct', 0)), float(s['risk_pct'])))
     return {'risk_pct': default_risk(model, s), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
 
 
@@ -366,14 +366,16 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     update_outcomes(ps['virtual'], index, now)
 
     # 2) раз в сутки UTC (первый запуск после 00:00 UTC) — пересчёт весов
-    if s['weighting'].get('enabled', True) and (ps.get('weights') or {}).get('day') != day_key:
+    sig = json.dumps([s['weighting'], s['risk_pct'], sorted(active)], sort_keys=True)
+    old = ps.get('weights') or {}
+    if s['weighting'].get('enabled', True) and (old.get('day') != day_key or old.get('settings_sig') != sig):
         results = {}
         for book in (ps['sent'], ps['virtual']):
             for v in book.values():
                 if v.get('status') == 'closed':
                     results.setdefault(v.get('strategy'), []).append({'r': v['r'], 'closed_ms': v['closed_ms']})
         prev = (ps.get('weights') or {}).get('models')
-        ps['weights'] = {'day': day_key, 'computed_ms': now,
+        ps['weights'] = {'day': day_key, 'computed_ms': now, 'settings_sig': sig,
                          'models': compute_weights(sorted(active), results, prev, now, s)}
     weights = ps.get('weights')
 
