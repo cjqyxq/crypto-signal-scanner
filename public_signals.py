@@ -37,7 +37,7 @@ DEFAULTS = {
     # только бумажный учёт и недельная сводка; в Telegram НЕ отправляются, слоты и дневной лимит не расходуют
     'paper_only_models': ['VP_SUPPORT_LONG_1H', 'OVERSOLD_HL_BREAK_LONG_1H', 'CVD_DIVERGENCE_REV_1H',
                           'BREAKOUT_OI_VOL_4H', 'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H', 'OI_PRICE_EXPANSION_REAL_OI_LONG_1H',
-                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M'],
+                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M', 'PUMP_FADE_SHORT_15M_1H'],
     # live-модели с жёстким потолком риска и низшим приоритетом (оригинальные три всегда первыми)
     'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 1.0, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0},
     'low_priority_max_per_day': 2,       # из max_signals_per_day им доступно не больше стольких слотов
@@ -101,6 +101,11 @@ DEFAULTS = {
     'partial_be': {'fraction': 0.5, 'trigger_r': 1.0},
     'pyramiding': {'add_risk_fraction': 0.5, 'max_adds': 2, 'fit_to_cap': True, 'min_add_fraction': 0.05,
                    'max_total_risk_pct': {'full': 2.5, 'ramp': 1.25}, 'no_adds_day_pct': 2.0},
+    'pump_fade': {'enabled': True, 'pump_min_pct': 15.0, 'pump_min_hours': 2, 'pump_max_hours': 8, 'min_quote_volume_usd': 300000,
+                  'max_deep_checks': 70, 'workers': 4, 'pace_s': 0.05, 'time_budget_s': 45,
+                  'wick_frac': 0.5, 'level_tol_pct': 1.0, 'vol_decline_ratio': 0.6, 'vol_recent_bars': 3,
+                  'stop_buffer_pct': 0.3, 'min_stop_pct': 2.0, 'max_stop_pct': 20.0,
+                  'atr_tag_pct': 4.0, 'new_listing_days': 60, 'age_recheck_hours': 24},
     'promotion': {'enabled': True, 'mode': 'suggest', 'min_pf': 1.3, 'min_trades': 25, 'near_min_trades': 15,
                   'min_days': 14, 'wr_warn': 45.0, 'weight_pct': 1.0},
     'streak_boost': {'enabled': True, 'wins': 3, 'factor': 1.5, 'max_risk_pct': 2.5, 'neutral_abs_r': 0.1, 'lookback': 30},
@@ -139,7 +144,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade')
 
 
 def _deep(base, over):
@@ -437,8 +442,10 @@ def account_modes(v, t, market, s):
         rp = exit_sim.simulate(t, bars, 'plain')
         rb = exit_sim.simulate(t, bars, 'partial_be', s['partial_be'])
         ry = None
-        if v.get('grade') == 'A' and float(v.get('risk_pct') or 0) > 0:
-            ry = exit_sim.simulate(t, bars, 'pyramiding', pyr=s['pyramiding'], risk_pct=float(v['risk_pct']),
+        pump = v.get('strategy') == 'PUMP_FADE_SHORT_15M_1H'
+        if (v.get('grade') == 'A' or pump) and (float(v.get('risk_pct') or 0) > 0 or pump):
+            ry = exit_sim.simulate(t, bars, 'pyramiding', pyr=s['pyramiding'],
+                                   risk_pct=float(v.get('risk_pct') or 0) or float(s['risk_pct']),
                                    stage=v.get('stage', 'full'))
     except Exception:
         return
@@ -1038,8 +1045,9 @@ def exit_alerts(ps, market, now, s, block_adds, open_syms):
 
 def exit_modes_summary(ps, days=45):
     """Сравнение режимов выхода по закрытым A-сигналам (live+tracked): {'n', 'plain'|'partial_be'|'pyramiding': pf_stats}."""
-    rows = [v for book in (ps['sent'], ps['virtual']) for v in book.values()
-            if v.get('status') == 'closed' and v.get('grade') == 'A' and 'r_pbe' in v]
+    rows = [v for book in (ps.get('sent', {}), ps.get('virtual', {}), ps.get('paper', {})) for v in book.values()
+            if v.get('status') == 'closed' and (v.get('grade') == 'A' or v.get('strategy') == 'PUMP_FADE_SHORT_15M_1H')
+            and 'r_pbe' in v]
     if not rows:
         return None
     out = {'n': len(rows), 'plain': pf_stats([v['r_plain'] for v in rows]), 'partial_be': pf_stats([v['r_pbe'] for v in rows])}
@@ -1165,6 +1173,21 @@ def majors_state(ps, blocked_today, s, market, now, tier, halted, day_key):
     if not why or not syms:
         return None, None
     return f"{', '.join(sorted(syms))} — {why}", syms
+
+
+def pump_tags(t, regime, shock, s):
+    """Аннотации PUMP_FADE (только для статистики what-if): памп, пометки launchpad/high-vol, и что РЕШИЛИ БЫ фильтры режима BTC/шока —
+    paper-вход они не блокируют."""
+    out = {}
+    for k in ('pump_gain_pct', 'pump_high', 'pump_low', 'launchpad_high_vol', 'new_listing', 'atr_pct_1h', 'stop_pct_actual',
+              'trigger_tf', 'trigger_wick_frac', 'trigger_close_back', 'trigger_vol_ratio', 'pump_target_1r'):
+        if k in t:
+            out[k] = t[k]
+    blocked = s.get('block_btc_4h_regimes_short') or []
+    out['would_block_regime'] = regime in blocked
+    out['would_block_shock'] = shock == 'UP'
+    out['would_block_filters'] = bool(out['would_block_regime'] or out['would_block_shock'])
+    return out
 
 
 def flags_note(row, s, market):
@@ -1509,7 +1532,7 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     # 1) исходы всех отслеживаемых сигналов (отправленных и «виртуальных» моделей на паузе)
     update_outcomes(ps['sent'], index, now, market, s)
     update_outcomes(ps['virtual'], index, now, market, s)
-    update_outcomes(ps['paper'], index, now)
+    update_outcomes(ps['paper'], index, now, market, s)
     acct = ACCOUNT if (ACCOUNT and ACCOUNT.get('ok')) else None
     stage = ramp_stage(ps, s, acct.get('closed_trades') if acct else None)
     s = apply_ramp(s, stage)                         # дальше везде эффективные риски этапа
@@ -1542,7 +1565,9 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                                         'atr_flag': atr_flag(ap, t.get('frame'), s) or 'OK',
                                         'signal_open_ms': t['signal_open_ms'], 'paper_only': True}
                 ps['paper'][t['id']].update(note(t, s, market))
-    update_outcomes(ps['paper'], index, now)
+                if t.get('strategy') == 'PUMP_FADE_SHORT_15M_1H':
+                    ps['paper'][t['id']].update(pump_tags(t, reg, shock, s))
+    update_outcomes(ps['paper'], index, now, market, s)
 
     # 2) раз в сутки UTC (первый запуск после 00:00 UTC) — пересчёт весов
     sig = json.dumps([s['weighting'], s['risk_pct'], sorted(active), sorted(paper_only), low_priority,
@@ -1552,7 +1577,7 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     old = ps.get('weights') or {}
     if s['weighting'].get('enabled', True) and (old.get('day') != day_key or old.get('settings_sig') != sig):
         results = {}
-        for book in (ps['sent'], ps['virtual'], ps['paper']):
+        for book in (ps.get('sent', {}), ps.get('virtual', {}), ps.get('paper', {})):
             for v in book.values():
                 if v.get('status') == 'closed':
                     results.setdefault(v.get('strategy'), []).append(

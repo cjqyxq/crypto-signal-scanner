@@ -128,7 +128,7 @@ HOLDS={'CLAUDE_SHORT_4H_RESTORED':30,'KASKAD_SHORT_1H':12,
        'WEAK_BREAKDOWN_ALT_TREND_SHORT_4H_PAPER':18,
        'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER':18,
        'VP_SUPPORT_LONG_1H':12,'OVERSOLD_HL_BREAK_LONG_1H':12,'CVD_DIVERGENCE_REV_1H':12,
-       'NEWS_IMPULSE_15M':8,'LIQ_CONTINUATION_15M':8,'LIQ_REVERSAL_15M':8,'BREAKOUT_OI_VOL_4H':12,'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H':12,'OI_PRICE_EXPANSION_REAL_OI_LONG_1H':12}
+       'PUMP_FADE_SHORT_15M_1H':48,'NEWS_IMPULSE_15M':8,'LIQ_CONTINUATION_15M':8,'LIQ_REVERSAL_15M':8,'BREAKOUT_OI_VOL_4H':12,'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H':12,'OI_PRICE_EXPANSION_REAL_OI_LONG_1H':12}
 HOLDS.update(ALIAS_HOLDS)
 FINAL={'closed','invalid','unverifiable'}
 # PUBLIC: scanner.py ставит 'time_exit' (выход по времени); по умолчанию прежнее значение 'timeout'
@@ -175,7 +175,7 @@ def register(journal, c, *, audit=None):
         earliest_entry=t+step
         entry_policy='LEGACY_NEXT_OPEN_UNOBSERVED'
     # No overlapping virtual positions for the same experimental model/coin.
-    if c['strategy'].startswith(('WATCH_', 'LEADER_', 'BOUNCE_', 'MTF_', 'SWEEP_', 'BREAK_', 'ROLLING_', 'BB_', 'EMA_', 'FAILED_', 'OI_', 'WEAK_BREAKDOWN_', 'SMC_', 'SMR_', 'BULL_REV_V1_', 'BULL_TREND_V1_', 'VP_', 'OVERSOLD_', 'CVD_', 'BREAKOUT_', 'NEWS_', 'LIQ_')) and any(
+    if c['strategy'].startswith(('WATCH_', 'LEADER_', 'BOUNCE_', 'MTF_', 'SWEEP_', 'BREAK_', 'ROLLING_', 'BB_', 'EMA_', 'FAILED_', 'OI_', 'WEAK_BREAKDOWN_', 'SMC_', 'SMR_', 'BULL_REV_V1_', 'BULL_TREND_V1_', 'VP_', 'OVERSOLD_', 'CVD_', 'BREAKOUT_', 'NEWS_', 'LIQ_', 'PUMP_')) and any(
         x['symbol']==c['symbol'] and x['strategy']==c['strategy']
         and x['status'] in ('pending','open') for x in rows):return _registration_result(audit, 'ACTIVE_SAME_MODEL_SYMBOL')
     record={'id':key,'symbol':c['symbol'],'frame':c['frame'],
@@ -189,6 +189,10 @@ def register(journal, c, *, audit=None):
                  'entry_policy':entry_policy,
                  'source':'BingX','fee_each_side':FEE,
                  'slippage_each_side':slip}
+    if c.get('strategy')=='PUMP_FADE_SHORT_15M_1H':          # аннотации (памп, пометки launchpad/high-vol) сохраняются в журнале
+        for k in ('pump_gain_pct','pump_high','pump_low','launchpad_high_vol','new_listing','atr_pct_1h','stop_pct_actual',
+                  'trigger_tf','trigger_wick_frac','trigger_close_back','trigger_vol_ratio','pump_target_1r'):
+            if k in c:record[k]=c[k]
     if c.get('paper_target_policy') in (TARGET_POLICY,BALANCED_POLICY,FULL_STOP_POLICY):
         record.update(target_policy=c['paper_target_policy'], target_net_r=c.get('paper_target_net_r',2.0),
                       signal_take_before_2r=c.get('signal_take_before_2r'),
