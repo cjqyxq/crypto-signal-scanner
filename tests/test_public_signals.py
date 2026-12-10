@@ -122,11 +122,18 @@ class PrepareTests(unittest.TestCase):
         (notes, rep), st = self.run_prepare([row(strategy='BREAK_RETEST_SHORT_1H')])
         self.assertEqual(notes, [])
 
-    def test_btc_transition_and_unknown_skipped_with_reason(self):
-        for regime in ('TRANSITION', 'UNKNOWN'):
-            (notes, rep), st = self.run_prepare([row(rid='a' + regime)], regime=regime)
-            self.assertEqual(notes, [])
-            self.assertEqual(rep['skips_this_run'][0]['reason'], 'BTC_4H_' + regime + '_SHORT')
+    def test_btc_unknown_skipped_with_reason(self):
+        (notes, rep), st = self.run_prepare([row(rid='aUNKNOWN')], regime='UNKNOWN')
+        self.assertEqual(notes, [])
+        self.assertEqual(rep['skips_this_run'][0]['reason'], 'BTC_4H_UNKNOWN_SHORT')
+
+    def test_btc_transition_allows_short(self):
+        # с 11.12.2026 шорт в режиме TRANSITION разрешён (блок только UNKNOWN)
+        self.assertEqual(ps.DEFAULTS['block_btc_4h_regimes_short'], ['UNKNOWN'])
+        (notes, rep), st = self.run_prepare([row(rid='aTRANSITION')], regime='TRANSITION')
+        # фильтр режима больше не отклоняет шорт в TRANSITION (дальше может сработать грейд: TRANSITION даёт 0 баллов режима)
+        reasons = [x['reason'] for x in rep['skips_this_run']]
+        self.assertNotIn('BTC_4H_TRANSITION_SHORT', reasons)
 
     def test_btc_downtrend_and_range_allowed(self):
         for regime in ('DOWNTREND', 'RANGE'):

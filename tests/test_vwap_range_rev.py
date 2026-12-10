@@ -140,5 +140,13 @@ class Tags(unittest.TestCase):
         self.assertFalse(out['would_block_shock'])
 
 
+    def test_would_block_regime_follows_new_short_rule(self):
+        import public_signals as ps
+        s = ps.DEFAULTS
+        self.assertFalse(ps.vwap_tags({'side': 'SHORT'}, 'TRANSITION', 'NONE', s)['would_block_regime'])
+        self.assertTrue(ps.vwap_tags({'side': 'SHORT'}, 'UNKNOWN', 'NONE', s)['would_block_regime'])
+        self.assertTrue(ps.vwap_tags({'side': 'LONG'}, 'TRANSITION', 'NONE', s)['would_block_regime'])
+
+
 if __name__ == '__main__':
     unittest.main()
