@@ -24,7 +24,7 @@ from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
 import bingx_account  # PUBLIC: read-only аккаунт
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
-import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
+import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
 from oi_research import CORE as OI_CORE, parse as oi_parse, record as oi_record, evaluate as oi_evaluate
@@ -547,6 +547,12 @@ def main():
         print(f"pump_fade: status={_pfi.get('status')} prefiltered={_pfi.get('prefiltered')} checked={_pfi.get('checked')} candidates={_pfi.get('candidates')} seconds={_pfi.get('seconds')} errors={_pfi.get('errors')}")
     except Exception as e:
         print('pump_fade: error ('+type(e).__name__+')')
+    try:
+        _vwc,_vwi=vwap_range.scan(state,int(time.time()*1000),_pub_settings['vwap_range'],http_json)
+        probe_candidates.extend(_vwc)
+        print(f"vwap_range: status={_vwi.get('status')} universe={_vwi.get('universe')} checked={_vwi.get('checked')} candidates={_vwi.get('candidates')} seconds={_vwi.get('seconds')} by_status={_vwi.get('by_status')} errors={_vwi.get('errors')}")
+    except Exception as e:
+        print('vwap_range: error ('+type(e).__name__+')')
     # Evaluate previously sampled OI at the last completed hourly close.
     # Today's API response must NEVER be retroactively applied to older bars.
     oi_info={'status':'POINT_IN_TIME_PAPER_RESEARCH','sampled':0,'errors':[],

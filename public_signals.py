@@ -37,7 +37,7 @@ DEFAULTS = {
     # только бумажный учёт и недельная сводка; в Telegram НЕ отправляются, слоты и дневной лимит не расходуют
     'paper_only_models': ['VP_SUPPORT_LONG_1H', 'OVERSOLD_HL_BREAK_LONG_1H', 'CVD_DIVERGENCE_REV_1H',
                           'BREAKOUT_OI_VOL_4H', 'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H', 'OI_PRICE_EXPANSION_REAL_OI_LONG_1H',
-                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M', 'PUMP_FADE_SHORT_15M_1H'],
+                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M', 'PUMP_FADE_SHORT_15M_1H', 'VWAP_RANGE_REV_1H'],
     # live-модели с жёстким потолком риска и низшим приоритетом (оригинальные три всегда первыми)
     'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 1.0, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0},
     'low_priority_max_per_day': 2,       # из max_signals_per_day им доступно не больше стольких слотов
@@ -53,7 +53,8 @@ DEFAULTS = {
     'atr_filter': {'enabled': True, 'bounds_pct': {'15m': [0.25, 2.5], '1h': [0.5, 5.0], '4h': [1.0, 10.0]}},
     # выход по времени: через N свечей ТФ модели позиция закрывается по close (reason 'time_exit')
     'time_exit': {'enabled': True, 'bars': {'15m': 48, '1h': 24, '4h': 12},
-                  'bars_by_model': {'NEWS_IMPULSE_15M': 8, 'LIQ_CONTINUATION_15M': 8, 'LIQ_REVERSAL_15M': 8}},
+                  'bars_by_model': {'NEWS_IMPULSE_15M': 8, 'LIQ_CONTINUATION_15M': 8, 'LIQ_REVERSAL_15M': 8,
+                                'VWAP_RANGE_REV_1H': 48}},
     # CVD-прокси (только paper/аннотации): taker-buy klines Binance; сигналы НЕ блокирует
     'cvd': {'enabled': True, 'window_hours': 12, 'min_price_move_pct': 0.3, 'min_slope': 0.03,
             'max_fetches_per_run': 40, 'time_budget_s': 60, 'timeout_s': 8, 'bars': 200, 'scan_symbols_max': 12,
@@ -101,6 +102,9 @@ DEFAULTS = {
     'partial_be': {'fraction': 0.5, 'trigger_r': 1.0},
     'pyramiding': {'add_risk_fraction': 0.5, 'max_adds': 2, 'fit_to_cap': True, 'min_add_fraction': 0.05,
                    'max_total_risk_pct': {'full': 2.5, 'ramp': 1.25}, 'no_adds_day_pct': 2.0},
+    'vwap_range': {'enabled': True, 'vwap_bars': 12, 'sigma_mult': 1.0, 'er_bars': 72, 'er_max': 0.10, 'stop_mult': 1.5,
+                   'min_quote_volume_usd': 300000, 'max_symbols': 400, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 60,
+                   'live_min_stop_pct': 2.0, 'min_stop_pct': 0.05, 'max_stop_pct': 25.0},
     'pump_fade': {'enabled': True, 'pump_min_pct': 15.0, 'pump_min_hours': 2, 'pump_max_hours': 8, 'min_quote_volume_usd': 300000,
                   'max_deep_checks': 70, 'workers': 4, 'pace_s': 0.05, 'time_budget_s': 45,
                   'wick_frac': 0.5, 'level_tol_pct': 1.0, 'vol_decline_ratio': 0.6, 'vol_recent_bars': 3,
@@ -144,7 +148,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range')
 
 
 def _deep(base, over):
@@ -1175,6 +1179,20 @@ def majors_state(ps, blocked_today, s, market, now, tier, halted, day_key):
     return f"{', '.join(sorted(syms))} — {why}", syms
 
 
+def vwap_tags(t, regime, shock, s):
+    """Аннотации VWAP_RANGE_REV_1H: VWAP/σ/ER, стоп < 2% (stop_below_live_min) и что решили бы фильтры BTC (what-if). Не блокируют."""
+    out = {}
+    for k in ('vwap_entry', 'sigma', 'deviation_sigma', 'er72', 'stop_pct_actual', 'reward_r', 'stop_below_live_min'):
+        if k in t:
+            out[k] = t[k]
+    side = str(t.get('side', '')).upper()
+    blocked = s.get('block_btc_4h_regimes_short' if side == 'SHORT' else 'block_btc_4h_regimes_long') or []
+    out['would_block_regime'] = regime in blocked
+    out['would_block_shock'] = shock == ('UP' if side == 'SHORT' else 'DOWN')
+    out['would_block_filters'] = bool(out['would_block_regime'] or out['would_block_shock'])
+    return out
+
+
 def pump_tags(t, regime, shock, s):
     """Аннотации PUMP_FADE (только для статистики what-if): памп, пометки launchpad/high-vol, и что РЕШИЛИ БЫ фильтры режима BTC/шока —
     paper-вход они не блокируют."""
@@ -1567,6 +1585,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                 ps['paper'][t['id']].update(note(t, s, market))
                 if t.get('strategy') == 'PUMP_FADE_SHORT_15M_1H':
                     ps['paper'][t['id']].update(pump_tags(t, reg, shock, s))
+                elif t.get('strategy') == 'VWAP_RANGE_REV_1H':
+                    ps['paper'][t['id']].update(vwap_tags(t, reg, shock, s))
     update_outcomes(ps['paper'], index, now, market, s)
 
     # 2) раз в сутки UTC (первый запуск после 00:00 UTC) — пересчёт весов
