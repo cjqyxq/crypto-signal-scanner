@@ -401,7 +401,7 @@ class RampTests(Base):
                          (1.0, 1.0, 0.75, 0.5))
         self.assertEqual(w['default_risk_pct'], {LONG: 0.75})
         self.assertEqual(w['default_risk_pct_other'], 1.0)
-        self.assertEqual(e['low_priority_models'], {VWAP: 0.5, WEAK: 0.5})
+        self.assertEqual(e['low_priority_models'], {VWAP: 1.0, WEAK: 1.0})   # исключены из рампа (exempt_low_priority_models)
         f = ps.apply_ramp(self.RAMP, {'name': 'full'})
         self.assertEqual((f['risk_pct'], f['weighting']['positive_risk_pct'], f['low_priority_models'][VWAP]), (2.0, 1.5, 1.0))
 
@@ -416,7 +416,7 @@ class RampTests(Base):
     def test_ramp_default_weights_per_model(self):
         (notes, rep), st = self.run_prepare([], state=self.state(0), settings=self.RAMP)
         w = st['public_signals']['weights']['models']
-        self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [1.0, 1.0, 0.75, 0.5, 0.5])
+        self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [1.0, 1.0, 0.75, 1.0, 1.0])
 
     def test_full_stage_after_ten_closed(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(10), settings=self.RAMP)

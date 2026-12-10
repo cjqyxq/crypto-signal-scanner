@@ -60,7 +60,7 @@ DEFAULTS = {
             'max_fetches_per_run': 40, 'time_budget_s': 60, 'timeout_s': 8, 'bars': 200, 'scan_symbols_max': 12,
             'short_flow': True, 'short_minutes': 60, 'agg_max_requests': 24, 'agg_max_pages': 6, 'agg_time_budget_s': 40},
     # разгон риска: пока закрытых live-сигналов < trades_threshold — риск и веса × factor (макс. 1%), дальше полный (2%)
-    'risk_ramp': {'enabled': True, 'trades_threshold': 10, 'factor': 0.5, 'force_stage': None, 'offset': 0},
+    'risk_ramp': {'enabled': True, 'trades_threshold': 10, 'factor': 0.5, 'force_stage': None, 'offset': 0, 'exempt_low_priority_models': ['ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER']},
     # READ-ONLY доступ к аккаунту BingX (секреты BINGX_API_KEY / BINGX_SECRET_KEY): эквити для размера, реальные
     # закрытые сделки для разгона риска, дневной PnL для лимита, пропуск монет с открытой позицией. Данные счёта
     # нигде не сохраняются и не логируются (только в Telegram-сообщения владельцу).
@@ -1269,7 +1269,9 @@ def apply_ramp(s, stage):
         w[k] = round(float(w[k]) * f, 4)
     w['default_risk_pct'] = {m: round(float(v) * f, 4) for m, v in w['default_risk_pct'].items()}
     s['weighting'] = w
-    s['low_priority_models'] = {m: round(float(v) * f, 4) for m, v in (s.get('low_priority_models') or {}).items()}
+    exempt = set(s['risk_ramp'].get('exempt_low_priority_models') or [])   # эти модели не режутся рампом (остаются ≤ своего капа)
+    s['low_priority_models'] = {m: (round(float(v), 4) if m in exempt else round(float(v) * f, 4))
+                                for m, v in (s.get('low_priority_models') or {}).items()}
     return s
 
 
@@ -1597,23 +1599,32 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     update_outcomes(ps['paper'], index, now, market, s)
 
     # 2) раз в сутки UTC (первый запуск после 00:00 UTC) — пересчёт весов
-    sig = json.dumps([s['weighting'], s['risk_pct'], sorted(active), sorted(paper_only), low_priority,
+    sig = json.dumps([s['weighting'], s['risk_pct'], sorted(active), sorted(paper_only), s.get('low_priority_models'),
                       s.get('promote_min_trades'), s.get('promote_min_pf'), s.get('block_btc_4h_regimes_long'),
                       s['grading'], s['atr_filter'], s['btc_shock'], stage['name']],
                      sort_keys=True)
     old = ps.get('weights') or {}
-    if s['weighting'].get('enabled', True) and (old.get('day') != day_key or old.get('settings_sig') != sig):
-        results = {}
-        for book in (ps.get('sent', {}), ps.get('virtual', {}), ps.get('paper', {})):
-            for v in book.values():
-                if v.get('status') == 'closed':
-                    results.setdefault(v.get('strategy'), []).append(
-                        {'r': v['r'], 'closed_ms': v['closed_ms'], 'regime': v.get('regime'),
-                         'shock': v.get('shock'), 'atr_flag': v.get('atr_flag')})
-        prev = (ps.get('weights') or {}).get('models')
-        ps['weights'] = {'day': day_key, 'computed_ms': now, 'settings_sig': sig,
-                         'models': compute_weights(sorted(active), results, prev, now, s,
-                                                   paper_models=sorted(paper_only))}
+    if s['weighting'].get('enabled', True):
+        prev = old.get('models')
+        if old.get('day') != day_key or old.get('settings_sig') != sig:
+            results = {}
+            for book in (ps.get('sent', {}), ps.get('virtual', {}), ps.get('paper', {})):
+                for v in book.values():
+                    if v.get('status') == 'closed':
+                        results.setdefault(v.get('strategy'), []).append(
+                            {'r': v['r'], 'closed_ms': v['closed_ms'], 'regime': v.get('regime'),
+                             'shock': v.get('shock'), 'atr_flag': v.get('atr_flag')})
+            ps['weights'] = {'day': day_key, 'computed_ms': now, 'settings_sig': sig,
+                             'models': compute_weights(sorted(active), results, prev, now, s,
+                                                       paper_models=sorted(paper_only))}
+        # модель снова стала доступна с бо́льшим капом (например, исключена из рампа): сохранённый урезанный вес
+        # не должен держать её ниже её текущего значения по умолчанию (проверяется каждый запуск, без ожидания пересчёта)
+        models = (ps.get('weights') or {}).get('models')
+        if models:
+            for m in low_priority:
+                o = models.get(m)
+                if o and not o.get('paused') and float(o.get('risk_pct', 0)) < default_risk(m, s):
+                    models[m] = dict(o, risk_pct=default_risk(m, s))
     weights = ps.get('weights')
     _cum_update(ps, s)
 
@@ -1747,6 +1758,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         boosted = bool(streak['active'] and not protect_factor)
         if boosted:
             risk = boosted_risk(risk, s['streak_boost'])
+        if row['strategy'] in low_priority:          # низкоприоритетные live-модели: никогда выше своего капа (в т.ч. после бонуса серии)
+            risk = min(risk, float(low_priority[row['strategy']]), float(s['low_priority_models'].get(row['strategy'], 1e9)))
         lev_max = leverage_max(s, g['grade'])
         if b_exc:                                    # B-шорт в TRANSITION: риск ≤ cap (после буста/защиты), плечо ≤ max_leverage
             risk = min(risk, float(bcfg.get('risk_cap_pct', 1.0)))

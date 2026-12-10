@@ -90,7 +90,11 @@
     "trades_threshold": 10,
     "factor": 0.5,
     "force_stage": null,
-    "offset": 0
+    "offset": 0,
+    "exempt_low_priority_models": [
+      "ROLLING_VWAP_REV_SHORT_15M",
+      "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER"
+    ]
   },
   "account": {
     "enabled": true,
