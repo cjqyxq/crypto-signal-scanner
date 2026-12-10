@@ -1,0 +1,28 @@
+{
+  "_comment": "Настройки публичной версии. Любое значение можно переопределить переменной окружения (см. public_signals.py). Только PAPER: ордера сканер не ставит.",
+  "active_models": [
+    "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
+    "MTF_LAB_WEEKLY_FLIP_SHORT_1H",
+    "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H"
+  ],
+  "deposit_usd": 80,
+  "risk_pct": 2,
+  "cost_pct": 0.2,
+  "leverages_shown": [
+    5,
+    10
+  ],
+  "max_leverage": 10,
+  "min_stop_pct": 2.0,
+  "block_btc_4h_regimes_short": [
+    "TRANSITION",
+    "UNKNOWN"
+  ],
+  "block_btc_4h_regimes_long": [
+    "TRANSITION",
+    "UNKNOWN",
+    "DOWNTREND"
+  ],
+  "daily_loss_limit_pct": 6,
+  "max_signals_per_day": 3
+}
