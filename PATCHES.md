@@ -53,3 +53,6 @@
 
 ## Разгон риска (t30u)
 - `public_signals.py`: `ramp_stage` (устойчивый счётчик закрытых live-сигналов `state.public_signals.ramp`), `apply_ramp` (риски и веса × `risk_ramp.factor`), `stage_line`; этап в сигнале, недельной сводке и `public_signals_latest.json → risk_stage`. Настройки `settings.json → risk_ramp` (`trades_threshold`=10, `factor`=0.5, `force_stage`, `offset`, `enabled`). Тесты: `RampTests`.
+
+## Read-only счёт BingX (t31u)
+- `bingx_account.py` (новый): allowlist-гард (только GET, 4 пути), подписанный клиент без редиректов, снимок аккаунта в памяти; `public_signals.py`: эквити для размера, реальные закрытые сделки для разгона, дневной PnL, пропуск монет с позицией, одно уведомление в сутки при недоступности; `scanner.py`: снимок перед `prepare`, в лог только статус; `skan.yml`: env `BINGX_API_KEY`/`BINGX_SECRET_KEY` из secrets. Данные счёта нигде не сохраняются. Тесты: `tests/test_bingx_account.py`.
