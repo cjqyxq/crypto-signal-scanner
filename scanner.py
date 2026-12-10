@@ -22,6 +22,8 @@ from research_probes import latest as research_probe_candidates, _candidate as r
 from smc_probes import latest as smc_probe_candidates, NAMES as SMC_NAMES, VERSION as SMC_VERSION
 from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
+import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
+from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
 from oi_research import CORE as OI_CORE, parse as oi_parse, record as oi_record, evaluate as oi_evaluate
 from smart_money_radar import (CORE as SMR_CORE, NAMES as SMR_NAMES, VERSION as SMR_VERSION,
@@ -72,6 +74,10 @@ ROOT = Path(__file__).resolve().parent
 STATE_PATH = ROOT / 'state.json'
 # PUBLIC VERSION: only these models are active (settings.json / env ACTIVE_MODELS).
 PUBLIC_ACTIVE = public_signals.active_models(ROOT)
+# PUBLIC: выход по времени — N свечей ТФ модели (settings.json -> time_exit), исход помечается 'time_exit'
+import paper_journal as _paper_journal
+_paper_journal.TIME_EXIT_REASON = 'time_exit'
+PUBLIC_TIME_EXIT = public_signals.apply_time_exit(_paper_journal.HOLDS, public_signals.load_settings(ROOT))
 LATEST_PATH = ROOT / 'latest.json'
 PAPER_LOG_PATH = ROOT / 'paper_log.json'
 TRAP_LOG_PATH = ROOT / 'trap_log.json'
@@ -441,6 +447,11 @@ def main():
     bull_long_cycle={'source_setups':0,'regime_accepted':0,
                      'reversal_setups':0,'uptrend_setups':0,
                      'rejected_or_unverified':0}
+    # PUBLIC: CVD-прокси (taker-buy klines Binance), только paper; ограничено числом монет и запросов
+    _pub_settings=public_signals.load_settings(ROOT)
+    cvd_provider=cvd_flow.Provider(_pub_settings['cvd'])
+    public_signals.CVD_PROVIDER=cvd_provider
+    cvd_symbols=set(scan_symbols[:int(_pub_settings['cvd'].get('scan_symbols_max',12))])
     for sym in scan_symbols:
         fresh,diagnostics=research_probe_candidates(sym,marketdata)
         additional,extra_diagnostics=extra_probe_candidates(sym,marketdata,research_make_candidate)
@@ -451,6 +462,14 @@ def main():
         weak_setups,weak_diagnostics=weak_short_paper_candidates(sym,marketdata)
         fresh.extend(weak_setups)
         diagnostics.update(weak_diagnostics)
+        # PUBLIC: VP_SUPPORT_LONG_1H и OVERSOLD_HL_BREAK_LONG_1H (только paper, в Telegram не уходят)
+        newlong_setups,newlong_diagnostics=new_long_candidates(sym,marketdata)
+        fresh.extend(newlong_setups)
+        diagnostics.update(newlong_diagnostics)
+        if sym in cvd_symbols and cvd_flow.NAME in PUBLIC_ACTIVE:
+            cvd_setups,cvd_diagnostics=cvd_flow.latest(sym,marketdata,cvd_provider)
+            fresh.extend(cvd_setups)
+            diagnostics.update(cvd_diagnostics)
         # Three distinct frozen SMC 15m SHORT arms: BOS+OB, BOS+FVG, both.
         # Same native data and prospective PAPER journal as other probes.
         smc_setups,smc_diagnostics=smc_probe_candidates(sym,marketdata)

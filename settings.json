@@ -1,17 +1,89 @@
 {
-  "_comment": "Настройки публичной версии (полу-live: сигналы торговые, но бот ордера не ставит). Любое значение можно переопределить переменной окружения (см. public_signals.py).",
+  "_comment": "Настройки публичной версии (полу-live: сигналы торговые, но бот ордера не ставит). Любое значение можно переопределить переменной окружения (см. public_signals.py). Отсутствующий ключ берётся из DEFAULTS в public_signals.py. risk_ramp: пока закрыто < trades_threshold live-сигналов, все риски × factor.",
   "active_models": [
     "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
     "MTF_LAB_WEEKLY_FLIP_SHORT_1H",
-    "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H"
+    "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H",
+    "ROLLING_VWAP_REV_SHORT_15M",
+    "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER"
   ],
-  "deposit_usd": 80,
-  "risk_pct": 1.0,
+  "paper_only_models": [
+    "VP_SUPPORT_LONG_1H",
+    "OVERSOLD_HL_BREAK_LONG_1H",
+    "CVD_DIVERGENCE_REV_1H"
+  ],
+  "low_priority_models": {
+    "ROLLING_VWAP_REV_SHORT_15M": 1.0,
+    "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER": 1.0
+  },
+  "low_priority_max_per_day": 2,
+  "promote_min_trades": 15,
+  "promote_min_pf": 1.0,
+  "grading": {
+    "enabled": true,
+    "a_min": 6.5,
+    "b_min": 4.5
+  },
+  "only_a_signals": false,
+  "btc_shock": {
+    "enabled": true,
+    "h1_pct": 1.5,
+    "h4_pct": 3.0
+  },
+  "atr_filter": {
+    "enabled": true,
+    "bounds_pct": {
+      "15m": [
+        0.25,
+        2.5
+      ],
+      "1h": [
+        0.5,
+        5.0
+      ],
+      "4h": [
+        1.0,
+        10.0
+      ]
+    }
+  },
+  "time_exit": {
+    "enabled": true,
+    "bars": {
+      "15m": 48,
+      "1h": 24,
+      "4h": 12
+    },
+    "bars_by_model": {}
+  },
+  "cvd": {
+    "enabled": true,
+    "window_hours": 12,
+    "min_price_move_pct": 0.3,
+    "min_slope": 0.03,
+    "max_fetches_per_run": 40,
+    "time_budget_s": 60,
+    "timeout_s": 8,
+    "bars": 200,
+    "scan_symbols_max": 12
+  },
+  "risk_ramp": {
+    "enabled": true,
+    "trades_threshold": 10,
+    "factor": 0.5,
+    "force_stage": null,
+    "offset": 0
+  },
+  "daily_report_telegram": false,
+  "stats_keep_days": 90,
+  "deposit_usd": 80.0,
+  "risk_pct": 2.0,
   "cost_pct": 0.2,
   "leverages_shown": [
     5
   ],
   "max_leverage": 5,
+  "min_capped_risk_fraction": 0.5,
   "min_stop_pct": 2.0,
   "block_btc_4h_regimes_short": [
     "TRANSITION",
@@ -22,24 +94,23 @@
     "UNKNOWN",
     "DOWNTREND"
   ],
-  "daily_loss_limit_pct": 3.0,
+  "daily_loss_limit_pct": 4.0,
   "max_signals_per_day": 4,
   "weighting": {
     "enabled": true,
     "window_trades": 20,
     "fallback_days": 14,
     "min_trades": 10,
-    "priority_risk_pct": 1.0,
-    "positive_risk_pct": 0.75,
-    "nonpositive_risk_pct": 0.5,
+    "priority_risk_pct": 2.0,
+    "positive_risk_pct": 1.5,
+    "nonpositive_risk_pct": 1.0,
     "pause_min_trades": 15,
     "pause_pf": 0.8,
     "unpause_pf": 1.0,
     "default_risk_pct": {
-      "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H": 0.75
+      "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H": 1.5
     },
-    "default_risk_pct_other": 1.0,
+    "default_risk_pct_other": 2.0,
     "weekly_summary": true
-  },
-  "min_capped_risk_fraction": 0.5
+  }
 }
