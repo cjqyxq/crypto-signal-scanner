@@ -77,9 +77,62 @@ class TriggerTests(unittest.TestCase):
         z, st = pf.candidate('XYZ', pump_series(weak=False), T0, pf.DEFAULT)
         self.assertIsNone(z)
         self.assertEqual(st, 'NO_WEAKNESS')
-        z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0), T0, pf.DEFAULT)     # объём не падает
+        # объём не падает и свеча не медвежья: остаётся 1 признак из 3 (отбой) — триггера нет
+        z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0, bearish=False), T0, pf.DEFAULT)
         self.assertIsNone(z)
         self.assertEqual(st, 'NO_WEAKNESS')
+
+    def test_two_of_three_signs_trigger(self):
+        # отбой + медвежья свеча, объём НЕ падает -> 2 из 3 -> кандидат
+        z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0), T0, pf.DEFAULT)
+        self.assertEqual(st, 'CANDIDATE')
+        self.assertEqual(sorted(z['trigger_signs']), ['bearish', 'rejection'])
+        # объём падает + медвежья свеча, без отбора от уровня (максимум свечи далеко ниже) -> 2 из 3
+        s = pump_series()
+        top = 100 * 1.2
+        s[-1] = bar(36, top * 0.96, top * 0.962, top * 0.945, top * 0.947, 100.0)     # ниже сопротивления, медвежья
+        z, st = pf.candidate('XYZ', s, T0, pf.DEFAULT)
+        self.assertEqual(st, 'CANDIDATE')
+        self.assertEqual(sorted(z['trigger_signs']), ['bearish', 'volume'])
+        # отбой + падение объёма, свеча не медвежья -> 2 из 3
+        z, st = pf.candidate('XYZ', pump_series(bearish=False), T0, pf.DEFAULT)
+        self.assertEqual(st, 'CANDIDATE')
+        self.assertEqual(sorted(z['trigger_signs']), ['rejection', 'volume'])
+
+    def test_min_signs_configurable_all_three(self):
+        cfg = dict(pf.DEFAULT, min_signs=3)
+        z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0), T0, cfg)         # только 2 признака
+        self.assertIsNone(z)
+        z, st = pf.candidate('XYZ', pump_series(), T0, cfg)                         # все 3
+        self.assertEqual(st, 'CANDIDATE')
+        self.assertEqual(z['trigger_signs'], ['rejection', 'volume', 'bearish'])
+
+    def test_volume_ratio_default_75_and_configurable(self):
+        self.assertEqual(pf.DEFAULT['vol_decline_ratio'], 0.75)
+        self.assertEqual(pf.DEFAULT['min_signs'], 2)
+        # без отбора и без медвежьей — только объём; при отношении 0.7 это 1 признак
+        s = pump_series(vol_recent=250.0)
+        top = 100 * 1.2
+        s[-1] = bar(36, top * 0.95, top * 0.955, top * 0.94, top * 0.952, 250.0)       # без отбора, не медвежья-в-нижней-половине
+        s[-1]['c'] = top * 0.953                                                     # бычья
+        self.assertIsNone(pf.candidate('XYZ', s, T0, pf.DEFAULT)[0])
+        # отбой + объём 0.7 (<0.75) без медвежьей -> 2 признака; объём 0.8 (>0.75) -> 1 признак
+        self.assertEqual(pf.candidate('XYZ', pump_series(vol_recent=250.0, bearish=False), T0, pf.DEFAULT)[1], 'CANDIDATE')
+        self.assertIsNone(pf.candidate('XYZ', pump_series(vol_recent=320.0, bearish=False), T0, pf.DEFAULT)[0])
+        self.assertIsNone(pf.candidate('XYZ', pump_series(vol_recent=250.0, bearish=False), T0,
+                                       dict(pf.DEFAULT, vol_decline_ratio=0.6))[0])
+
+    def test_stop_rules_unchanged_with_loose_trigger(self):
+        z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0), T0, pf.DEFAULT)
+        self.assertGreaterEqual(z['stop_pct_actual'], 2.0)
+        self.assertGreaterEqual(z['stop'], z['pump_high'] * 1.003 - 1e-9)
+        risk = z['stop'] - z['reference_close']
+        self.assertAlmostEqual((z['reference_close'] - z['take']) / risk, 2.0, places=6)
+
+    def test_settings_expose_thresholds(self):
+        import public_signals as ps
+        self.assertEqual(ps.DEFAULTS['pump_fade']['vol_decline_ratio'], 0.75)
+        self.assertEqual(ps.DEFAULTS['pump_fade']['min_signs'], 2)
 
     def test_no_pump_status(self):
         z, st = pf.candidate('XYZ', pump_series(gain=0.05), T0, pf.DEFAULT)

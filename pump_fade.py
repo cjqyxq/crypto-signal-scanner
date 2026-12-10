@@ -5,8 +5,8 @@
    тикеру (high24h/low24h − 1 >= порога) — один запрос на всех, затем 15m-свечи только для отобранных.
    Пометка «launchpad/high-vol»: ATR% (1h) >= atr_tag_pct или история короче new_listing_days дневных свечей (новые листинги).
 2) Триггер слабости (последняя закрытая свеча 15m или 1h): отбой от сопротивления (максимум пампа или недавний свинг-хай): верхняя тень
-   >= 50% диапазона свечи ИЛИ закрытие обратно под уровнем; объём последних 3 баров < 60% среднего объёма баров пампа; медвежья свеча
-   (close < open) с закрытием в нижней половине диапазона.
+   >= 50% диапазона свечи ИЛИ закрытие обратно под уровнем; объём последних 3 баров < 75% (`vol_decline_ratio`) среднего объёма баров
+   пампа; медвежья свеча (close < open) с закрытием в нижней половине диапазона. Нужно любые 2 из 3 признаков (`min_signs`).
 3) Вход — шорт по закрытию триггера; стоп выше максимума пампа + буфер, но не ближе 2% (правило минимального стопа); цели 1R/2R; выход по
    времени — как у модели на этом ТФ. Все фильтры режима BTC/шока лишь АННОТИРУЮТСЯ (what-if), вход не блокируют."""
 import time
@@ -20,7 +20,7 @@ M15, H1, D1 = 900_000, 3_600_000, 86_400_000
 KLINE = 'https://open-api.bingx.com/openApi/swap/v3/quote/klines'
 DEFAULT = {'enabled': True, 'pump_min_pct': 15.0, 'pump_min_hours': 2, 'pump_max_hours': 8, 'min_quote_volume_usd': 300000,
            'max_deep_checks': 70, 'workers': 4, 'pace_s': 0.05, 'time_budget_s': 45,
-           'wick_frac': 0.5, 'level_tol_pct': 1.0, 'vol_decline_ratio': 0.6, 'vol_recent_bars': 3,
+           'wick_frac': 0.5, 'level_tol_pct': 1.0, 'vol_decline_ratio': 0.75, 'min_signs': 2, 'vol_recent_bars': 3,
            'stop_buffer_pct': 0.3, 'min_stop_pct': 2.0, 'max_stop_pct': 20.0,
            'atr_tag_pct': 4.0, 'new_listing_days': 60, 'age_recheck_hours': 24}
 
@@ -136,36 +136,41 @@ def _resistance_levels(bars, i_trig, pump_high):
 
 
 def weakness_trigger(bars, pump_high, pump_start_i_by_time, cfg):
-    """Триггер слабости на последней закрытой свече списка bars (15m или 1h). -> dict с деталями либо None."""
+    """Триггер слабости на последней закрытой свече списка bars (15m или 1h). -> dict с деталями либо None.
+
+    Три признака: (1) отбой от сопротивления (верхняя тень >= wick_frac диапазона у уровня ИЛИ закрытие обратно под уровнем),
+    (2) объём последних vol_recent_bars баров < vol_decline_ratio (по умолчанию 75%) среднего объёма баров пампа,
+    (3) медвежья свеча с закрытием в нижней половине диапазона. Нужно >= min_signs (по умолчанию 2) из 3."""
     if len(bars) < 8:
         return None
     b = bars[-1]
     rng = b['h'] - b['l']
     if rng <= 0:
         return None
-    if not (b['c'] < b['o'] and (b['c'] - b['l']) <= 0.5 * rng):            # медвежья, закрытие в нижней половине
-        return None
+    bearish = bool(b['c'] < b['o'] and (b['c'] - b['l']) <= 0.5 * rng)      # (3) медвежья, закрытие в нижней половине
     tol = float(cfg['level_tol_pct']) / 100
     upper_wick = b['h'] - max(b['o'], b['c'])
     levels = _resistance_levels(bars, len(bars) - 1, pump_high)
     touched = [L for L in levels if b['h'] >= L * (1 - tol)]
-    if not touched:
-        return None
-    lvl = max(touched)
-    wick_ok = upper_wick >= float(cfg['wick_frac']) * rng and b['h'] >= lvl * (1 - tol)
-    close_back = b['c'] < lvl <= b['h']
-    if not (wick_ok or close_back):
-        return None
+    lvl = max(touched) if touched else pump_high
+    wick_ok = bool(touched and upper_wick >= float(cfg['wick_frac']) * rng and b['h'] >= lvl * (1 - tol))
+    close_back = bool(touched and b['c'] < lvl <= b['h'])
+    rejection = wick_ok or close_back                                         # (1) отбой от уровня
     recent = bars[-int(cfg['vol_recent_bars']) - 1:-1]
     pump_bars = [x for x in bars if pump_start_i_by_time <= x['t'] < b['t']]
-    if not recent or len(pump_bars) < 3:
-        return None
-    v_recent = sum(x['v'] for x in recent) / len(recent)
-    v_pump = sum(x['v'] for x in pump_bars) / len(pump_bars)
-    if v_pump <= 0 or v_recent >= float(cfg['vol_decline_ratio']) * v_pump:
+    vol_ratio = None
+    volume_ok = False                                                          # (2) спад объёма
+    if recent and len(pump_bars) >= 3:
+        v_recent = sum(x['v'] for x in recent) / len(recent)
+        v_pump = sum(x['v'] for x in pump_bars) / len(pump_bars)
+        if v_pump > 0:
+            vol_ratio = round(v_recent / v_pump, 3)
+            volume_ok = v_recent < float(cfg['vol_decline_ratio']) * v_pump
+    signs = [n for n, ok in (('rejection', rejection), ('volume', volume_ok), ('bearish', bearish)) if ok]
+    if len(signs) < int(cfg.get('min_signs', 2)):
         return None
     return {'wick_frac': round(upper_wick / rng, 3), 'close_back_below': bool(close_back), 'level': lvl,
-            'vol_ratio': round(v_recent / v_pump, 3)}
+            'vol_ratio': vol_ratio, 'signs': signs, 'signs_n': len(signs)}
 
 
 def candidate(symbol, bars15, now_ms, cfg, tags=None):
@@ -196,7 +201,8 @@ def candidate(symbol, bars15, now_ms, cfg, tags=None):
                  reference_close=px, stop=stop, take=px - 2 * risk,
                  pump_gain_pct=round(pump['gain_pct'], 2), pump_high=pump['high'], pump_low=pump['low'],
                  stop_pct_actual=round(sp, 3), trigger_tf=frame, trigger_wick_frac=trig['wick_frac'],
-                 trigger_close_back=trig['close_back_below'], trigger_vol_ratio=trig['vol_ratio'])
+                 trigger_close_back=trig['close_back_below'], trigger_vol_ratio=trig['vol_ratio'],
+                 trigger_signs=trig['signs'])
         z.update(tags or {})
         z['pump_target_1r'] = px - risk
         return z, 'CANDIDATE'

@@ -196,7 +196,7 @@ def register(journal, c, *, audit=None):
             if k in c:record[k]=c[k]
     if c.get('strategy')=='PUMP_FADE_SHORT_15M_1H':          # аннотации (памп, пометки launchpad/high-vol) сохраняются в журнале
         for k in ('pump_gain_pct','pump_high','pump_low','launchpad_high_vol','new_listing','atr_pct_1h','stop_pct_actual',
-                  'trigger_tf','trigger_wick_frac','trigger_close_back','trigger_vol_ratio','pump_target_1r'):
+                  'trigger_tf','trigger_wick_frac','trigger_close_back','trigger_vol_ratio','trigger_signs','pump_target_1r'):
             if k in c:record[k]=c[k]
     if c.get('paper_target_policy') in (TARGET_POLICY,BALANCED_POLICY,FULL_STOP_POLICY):
         record.update(target_policy=c['paper_target_policy'], target_net_r=c.get('paper_target_net_r',2.0),
