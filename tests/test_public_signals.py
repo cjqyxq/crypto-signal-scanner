@@ -154,8 +154,32 @@ class PrepareTests(unittest.TestCase):
     def test_max_signals_per_day(self):
         rows = [row(rid=f'r{i}', symbol=f'C{i}') for i in range(5)]
         (notes, rep), st = self.run_prepare(rows, settings=dict(S, max_signals_per_day=3))
-        self.assertEqual(len(notes), 3)
+        self.assertEqual(len([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')]), 3)
         self.assertTrue(any(s['reason'].startswith('MAX_SIGNALS_PER_DAY') for s in rep['skips_this_run']))
+
+    def test_default_cap_is_six_with_single_notice(self):
+        self.assertEqual(ps.load_settings('/nonexistent')['max_signals_per_day'], 6)
+        rows = [row(rid=f'r{i}', symbol=f'C{i}') for i in range(8)]
+        (notes, rep), st = self.run_prepare(rows)
+        sig = [k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')]
+        caps = [k for k, _ in notes if k.startswith('PUBLIC_CAP:')]
+        self.assertEqual((len(sig), len(caps)), (6, 1))
+        self.assertEqual(sum(1 for x in rep['skips_this_run'] if x['reason'].startswith('MAX_SIGNALS')), 2)
+        st['notified'][caps[0]] = NOW
+        (notes2, rep2), st = self.run_prepare([row(rid='late', symbol='LATE')], state=st)
+        self.assertEqual(notes2, [])        # новых сигналов и повторного уведомления нет
+
+    def test_cap_yields_to_higher_weight_models(self):
+        st = {'notified': {}, 'public_signals': {'sent': {**closed_entries(SHORT_A, [1.0, -0.5] * 6, prefix='a'),
+                                                          **closed_entries(SHORT_B, [2.0, -0.5] * 6, prefix='b')},
+                                                 'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
+        filler = {f'f{i}': {'ts': NOW - H, 'strategy': SHORT_A, 'symbol': f'F{i}', 'risk_pct': 1.5, 'status': 'closed',
+                            'r': 0.0, 'closed_ms': NOW - H} for i in range(4)}        # 4 сигнала уже ушли сегодня
+        st['public_signals']['sent'].update(filler)
+        rows = [row(strategy=SHORT_A, symbol='AAA', rid='a'), row(strategy=SHORT_B, symbol='BBB', rid='b'),
+                row(strategy=SHORT_A, symbol='CCC', rid='c')]
+        (notes, rep), st = self.run_prepare(rows, state=st)      # осталось 2 места из 6
+        self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], ['PUBLIC_SIGNAL:b', 'PUBLIC_SIGNAL:a'])
 
     def test_daily_loss_guard_halts_and_notifies_once(self):
         day0 = NOW // ps.DAY_MS * ps.DAY_MS

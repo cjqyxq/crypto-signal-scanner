@@ -33,7 +33,7 @@ DEFAULTS = {
     'block_btc_4h_regimes_short': ['TRANSITION', 'UNKNOWN'],
     'block_btc_4h_regimes_long': ['TRANSITION', 'UNKNOWN', 'DOWNTREND'],
     'daily_loss_limit_pct': 6.0,
-    'max_signals_per_day': 3,
+    'max_signals_per_day': 6,
     # Адаптивные веса моделей (риск на сделку зависит от скользящих бумажных результатов).
     'weighting': {
         'enabled': True,
@@ -439,6 +439,11 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         notifications.append((halt_key,
             f"⛔ Дневной лимит убытка: бумажный результат отправленных сигналов за сутки UTC "
             f"{day_r:+.2f}R ≈ {day_pct:+.1f}% депозита (лимит −{s['daily_loss_limit_pct']:g}%). "
+            'Новые сигналы не отправляются до следующих суток (00:00 UTC = 03:00 МСК).'))
+    cap_key = 'PUBLIC_CAP:' + day_key
+    if n_today >= int(s['max_signals_per_day']) and cap_key not in state.get('notified', {}):
+        notifications.append((cap_key,
+            f"🧱 Дневной лимит сигналов: {n_today} из {int(s['max_signals_per_day'])} за сутки UTC. "
             'Новые сигналы не отправляются до следующих суток (00:00 UTC = 03:00 МСК).'))
     # 5) раз в неделю (первый запуск в понедельник UTC) — короткая сводка
     iso = day_dt.isocalendar()

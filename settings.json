@@ -24,7 +24,7 @@
     "DOWNTREND"
   ],
   "daily_loss_limit_pct": 6,
-  "max_signals_per_day": 3,
+  "max_signals_per_day": 6,
   "weighting": {
     "enabled": true,
     "window_trades": 20,
