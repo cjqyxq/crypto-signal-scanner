@@ -115,3 +115,7 @@
 - `http_retry.py` + `scanner.http_json`: повтор GET BingX при 100410 (1/2/4 с + джиттер, бюджет сна 120 с), строка `bingx_retry:` в логе.
 - `b_short_transition`: live-исключение для B SHORT в TRANSITION (риск ≤1%, плечо ≤5×, пометка в Telegram); см. README.
 - Тесты: tests/test_http_retry.py, tests/test_b_short_transition.py, обновлён tests/test_pump_fade.py.
+
+## ROLLING_VWAP / WEAK_BREAKDOWN: 1% в рампе (11.12.2026)
+- `risk_ramp.exempt_low_priority_models` — исключение из рампа для двух низкоприоритетных live-моделей; риск после бонуса серии ограничен их капом. Сохранённый урезанный вес поднимается до текущего значения по умолчанию.
+- Тесты: tests/test_low_priority_ramp_exempt.py; обновлены ожидания в tests/test_public_extras.py (0.5 → 1.0).
