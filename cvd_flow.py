@@ -65,6 +65,7 @@ class Provider:
         self.consec_fail = 0
         self.disabled = not cfg.get('enabled', True)
         self.flow = cvd_trades.FlowFeed(cfg)
+        self.dead_hosts = set()                       # хосты, закрытые по IP (451/403) — в этом запуске не повторяем
 
     def get(self, symbol, frame):
         """Список {'t','c','v','tb'} закрытых и открытых свечей либо None (данных нет — молча пропускаем)."""
@@ -77,6 +78,8 @@ class Provider:
         self.fetches += 1
         rows = None
         for host in HOSTS:
+            if host in self.dead_hosts:
+                continue
             try:
                 rows = parse_klines(self.fetch(host, symbol, frame, int(self.cfg.get('bars', 200)),
                                                float(self.cfg.get('timeout_s', 8))))
@@ -85,6 +88,8 @@ class Provider:
                     break
                 rows = None
             except Exception as e:  # сеть/451/400 (нет такого символа) — пробуем следующий хост
+                if getattr(e, 'code', None) in (451, 403):
+                    self.dead_hosts.add(host)
                 if len(self.errors) < 8:
                     self.errors.append(f'{symbol}:{frame}:{host.split("/")[2]}:{type(e).__name__}:{str(e)[:60]}')
         if rows:

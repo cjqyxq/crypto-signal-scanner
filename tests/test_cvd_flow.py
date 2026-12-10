@@ -251,3 +251,22 @@ class AnnotationTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DeadHostTests(unittest.TestCase):
+    def test_451_host_skipped_after_first_failure(self):
+        import urllib.error
+        calls = []
+        rows = [[i * 3_600_000, '1', '1', '1', '1', '10', i * 3_600_000 + 1, '0', 1, '5', '0', '0'] for i in range(40)]
+
+        def fetch(host, symbol, frame, limit, timeout):
+            calls.append(host)
+            if 'fapi' in host:
+                raise urllib.error.HTTPError(host, 451, 'x', {}, None)
+            return rows
+        prov = cf.Provider({'enabled': True}, fetch=fetch)
+        if prov is None:
+            self.skipTest('Provider без fetch-параметра')
+        prov.get('BTC', '1h'); prov.get('ETH', '1h')
+        self.assertEqual(sum(1 for c in calls if 'fapi' in c), 1)
+        self.assertEqual(prov.summary()['source'], 'binance_spot_mirror')
