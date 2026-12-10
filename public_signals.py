@@ -101,6 +101,8 @@ DEFAULTS = {
     'partial_be': {'fraction': 0.5, 'trigger_r': 1.0},
     'pyramiding': {'add_risk_fraction': 0.5, 'max_adds': 2, 'fit_to_cap': True, 'min_add_fraction': 0.05,
                    'max_total_risk_pct': {'full': 2.5, 'ramp': 1.25}, 'no_adds_day_pct': 2.0},
+    'promotion': {'enabled': True, 'mode': 'suggest', 'min_pf': 1.3, 'min_trades': 25, 'near_min_trades': 15,
+                  'min_days': 14, 'wr_warn': 45.0, 'weight_pct': 1.0},
     'streak_boost': {'enabled': True, 'wins': 3, 'factor': 1.5, 'max_risk_pct': 2.5, 'neutral_abs_r': 0.1, 'lookback': 30},
     'time_exit_alert': True,
     'filters4h': {'rsi_long_max': 75, 'rsi_short_min': 25, 'st_period': 10, 'st_mult': 3.0},
@@ -137,7 +139,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion')
 
 
 def _deep(base, over):
@@ -580,6 +582,73 @@ def _stat_line(o):
             if o['n'] else 'n=0 (нет закрытых сделок)')
 
 
+def promotion_candidates(ps, now, s):
+    """Кандидаты paper -> live по закрытым бумажным сделкам: {'ready': [...], 'near': [...]}.
+    Критерии: PF > min_pf; 'ready' — n >= min_trades И >= min_days дней с первой бумажной сделки модели; 'near' — n в [near_min, min_trades).
+    Только предложение: ничего не меняется автоматически."""
+    cfg = s['promotion']
+    by, first = {}, {}
+    for v in (ps.get('paper') or {}).values():
+        m = v.get('strategy')
+        if not m:
+            continue
+        first[m] = min(first.get(m, v.get('ts', now)), v.get('ts', now))
+        if v.get('status') == 'closed' and isinstance(v.get('r'), (int, float)):
+            by.setdefault(m, []).append(float(v['r']))
+    out = {'ready': [], 'near': []}
+    for m in sorted(set(s.get('paper_only_models') or []) | set(by)):
+        if m in set(s.get('active_models') or []):
+            continue
+        st = pf_stats(by.get(m, []))
+        n, pf = st['n'], st['pf']
+        days = round((now - first[m]) / DAY_MS, 1) if m in first else 0.0
+        row = {'model': m, 'n': n, 'pf': pf, 'wr_pct': st['wr_pct'], 'total_r': st['total_r'], 'days': days,
+               'wr_low': st['wr_pct'] is not None and st['wr_pct'] < float(cfg.get('wr_warn', 45.0))}
+        if pf is None or pf <= float(cfg.get('min_pf', 1.3)):
+            continue
+        if n >= int(cfg.get('min_trades', 25)) and days >= float(cfg.get('min_days', 14)):
+            out['ready'].append(row)
+        elif int(cfg.get('near_min_trades', 15)) <= n < int(cfg.get('min_trades', 25)) or (
+                n >= int(cfg.get('min_trades', 25)) and days < float(cfg.get('min_days', 14))):
+            row['why'] = 'мало истории по времени' if n >= int(cfg.get('min_trades', 25)) else 'мало сделок'
+            out['near'].append(row)
+    for k in out:
+        out[k].sort(key=lambda r: (-(r['pf'] or 0), -r['n']))
+    return out
+
+
+def promotion_lines(c, s):
+    """Блок «🎓 Кандидаты в реал» (только предложение)."""
+    if not c:
+        return []
+    cfg = s['promotion']
+    mode = str(cfg.get('mode', 'suggest'))
+    head = '🎓 Кандидаты в реал (только предложение' + ('; режим auto не включён' if mode != 'suggest' else '') + ')'
+    lines = [head]
+
+    def fmt(r, why=None):
+        wr = f"WR {r['wr_pct']:.0f}%" if r.get('wr_pct') is not None else 'WR —'
+        flag = ' ⚠️ WR < 45%' if r['wr_low'] else ''
+        return (f"• {r['model']}: PF {r['pf']:.2f} · n={r['n']} · {wr}{flag} · {r['total_r']:+.1f}R · {r['days']:g} дн."
+                + (f" · {why}" if why else ''))
+    if c['ready']:
+        for r in c['ready']:
+            lines.append(fmt(r))
+        w = float(cfg.get('weight_pct', 1.0))
+        lines.append("Как включить (правка settings.json, вручную): добавить " + ', '.join(f'"{r["model"]}"' for r in c['ready'])
+                     + " в `active_models` и убрать из `paper_only_models`. Базовые риски по моделям заданы в коде "
+                     "(`default_risk`), отдельного веса в settings.json для них нет: новая модель получит базовый риск "
+                     "этапа (разгон ≤1%, полный до 2%) и затем адаптивные веса.")
+    else:
+        lines.append(f"Готовых нет (нужно PF > {float(cfg.get('min_pf', 1.3)):g}, n ≥ {int(cfg.get('min_trades', 25))}, "
+                     f"≥ {float(cfg.get('min_days', 14)):g} дн. paper-истории).")
+    if c['near']:
+        lines.append('Почти готовы (PF подходит, данных мало):')
+        for r in c['near']:
+            lines.append(fmt(r, r.get('why')))
+    return lines
+
+
 def weekly_summary_text(weights, summary=None, stage_text=None):
     lines = ['📊 Недельная сводка (скользящее окно: последние сделки/14 дн.)']
     if stage_text:
@@ -624,6 +693,8 @@ def weekly_summary_text(weights, summary=None, stage_text=None):
             lines.append('CVD совпал/не совпал с направлением (live+paper): ' + ' · '.join(agree))
         if summary.get('ranking'):
             lines.extend(ranking_lines(summary['ranking']))
+        if summary.get('promotion'):
+            lines.extend(promotion_lines(summary['promotion'], DEFAULTS))
         em = summary.get('exit_modes')
         if em:
             parts = [f"{k}: {em[k]['total_r']:+.1f}R, PF {em[k]['pf']:.2f}" for k in ('plain', 'partial_be', 'pyramiding') if k in em and em[k]['n']]
@@ -1688,6 +1759,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     if s['ranking'].get('enabled', True):
         summary['ranking'] = rank_models(weights, ps, now, s)
     summary['exit_modes'] = exit_modes_summary(ps)
+    if s['promotion'].get('enabled', True):
+        summary['promotion'] = promotion_candidates(ps, now, s)
     _n_loss, _fc = failure_counts(ps, now)
     summary['loss_reasons'] = {'losses': _n_loss, 'counts': _fc}
     daily = build_daily(ps, day_key, day0)

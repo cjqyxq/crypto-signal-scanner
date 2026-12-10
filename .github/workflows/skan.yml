@@ -2,6 +2,11 @@ name: Futures price scanner (read-only)
 
 on:
   workflow_dispatch:
+    inputs:
+      account_report:
+        description: 'true = только сводка по счёту BingX (read-only) в Telegram, без сканирования'
+        type: boolean
+        default: false
   schedule:
     # UTC. 7 минут после границы 15-минутной свечи. GitHub-расписание работает
     # "по возможности", точное время запуска не гарантируется.
@@ -48,7 +53,17 @@ jobs:
             echo "No state branch yet - starting from empty state."
           fi
 
+      - name: Account report (Telegram, read-only, no scan)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.account_report }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BINGX_API_KEY: ${{ secrets.BINGX_API_KEY }}
+          BINGX_SECRET_KEY: ${{ secrets.BINGX_SECRET_KEY }}
+        run: python account_report.py
+
       - name: Read-only market scan
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.account_report) }}
         env:
           SYMBOLS: BTC,ETH,SOL,TRX,DOT,AVAX,XRP,ADA,DOGE,LINK,NEAR,SUI,AAVE,ARB,OP,SEI,INJ,RUNE,BEAT,HOME,M,RAVE,RIVER,SKR,SKYAI
           ROTATING_SYMBOLS: '40'
@@ -59,6 +74,7 @@ jobs:
         run: python scanner.py
 
       - name: Save state to branch "state" (single force-pushed commit, no history growth)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.account_report) }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

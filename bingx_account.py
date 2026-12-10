@@ -184,7 +184,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
      'equity','open_symbols','pnl_today','closed_trades'}"""
     out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None,
            'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None,
-           'positions': None, 'trades': None}
+           'positions': None, 'trades': None, 'balance_raw': None, 'positions_raw': None}
     if not cfg.get('enabled', True):
         out['reason'] = 'disabled'
         return out
@@ -208,8 +208,10 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
             out['parts'][name] = 'error'
         return None
 
-    if cfg.get('use_equity', True):
-        out['equity'] = part('balance', lambda: parse_equity(client.get('/openApi/swap/v2/user/balance')))
+    if cfg.get('use_equity', True) or cfg.get('need_balance_parts'):
+        raw_bal = part('balance', lambda: client.get('/openApi/swap/v2/user/balance'))
+        out['equity'] = parse_equity(raw_bal) if raw_bal is not None else None
+        out['balance_raw'] = raw_bal                              # только в памяти (сводка по счёту)
         if out['parts'].get('balance') == 'ok' and out['equity'] is None:
             out['parts']['balance'] = 'no_equity'
     if cfg.get('use_positions_filter', True) or cfg.get('use_daily_pnl', True):
@@ -217,6 +219,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
         if raw_pos is not None:
             out['open_symbols'], out['unrealized'] = parse_positions(raw_pos)
             out['positions'] = parse_positions_detail(raw_pos)
+            out['positions_raw'] = raw_pos                        # только в памяти (сводка по счёту)
 
     def today_pnl():
         rows = client.get('/openApi/swap/v2/user/income', {'startTime': day0, 'endTime': now_ms, 'limit': 1000})
