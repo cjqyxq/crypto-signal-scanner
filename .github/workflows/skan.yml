@@ -1,0 +1,68 @@
+name: Futures price scanner (read-only)
+
+on:
+  workflow_dispatch:
+  schedule:
+    # UTC. 7 минут после границы 15-минутной свечи. GitHub-расписание работает
+    # "по возможности", точное время запуска не гарантируется.
+    - cron: '7,22,37,52 * * * *'
+
+# contents: write нужен, чтобы сохранять состояние сканера в ветку "state".
+permissions:
+  contents: write
+
+concurrency:
+  group: candle-scanner
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Keepalive commit on main (public repos disable schedules after 60 days without commits)
+        run: |
+          age=$(( ( $(date +%s) - $(git log -1 --format=%ct HEAD) ) / 86400 ))
+          echo "last commit on main: ${age} days ago"
+          if [ "$age" -ge 30 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -q --allow-empty -m "chore: keepalive after ${age} quiet days"
+            git push -q origin HEAD:main
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore state from branch "state" (if it exists)
+        run: |
+          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
+            git fetch --depth=1 origin state
+            git checkout FETCH_HEAD -- .
+            git reset -q
+            echo "State restored:"; git ls-tree -r --name-only FETCH_HEAD | head -50
+          else
+            echo "No state branch yet - starting from empty state."
+          fi
+
+      - name: Read-only market scan
+        env:
+          SYMBOLS: BTC,ETH,SOL,TRX,DOT,AVAX,XRP,ADA,DOGE,LINK,NEAR,SUI,AAVE,ARB,OP,SEI,INJ,RUNE,BEAT,HOME,M,RAVE,RIVER,SKR,SKYAI
+          ROTATING_SYMBOLS: '40'
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scanner.py
+
+      - name: Save state to branch "state" (single force-pushed commit, no history growth)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan state-new
+          git rm -r -q --cached . || true
+          STATE_FILES=$(ls *.json *.txt 2>/dev/null | grep -v -E '^(requirements|cmc_rank_snapshot|settings)' || true)
+          git add -f $STATE_FILES
+          git commit -q -m "state $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q --force origin state-new:state
