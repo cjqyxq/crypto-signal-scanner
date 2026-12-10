@@ -44,7 +44,13 @@ jobs:
         run: |
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
             git fetch --depth=1 origin state
-            git checkout FETCH_HEAD -- .
+            # Восстанавливаем ТОЛЬКО файлы состояния (json/txt в корне и stats/).
+            # Код, settings.json, workflow и docs всегда берутся из main: раньше восстановление всего дерева state
+            # возвращало из ветки state старые версии кода/настроек и затирало изменения main.
+            STATE_RESTORE=$(git ls-tree -r --name-only FETCH_HEAD | grep -E '^[^/]+\.(json|txt)$|^stats/' | grep -v -E '^(requirements\.txt|cmc_rank_snapshot\.json|settings\.json)$' || true)
+            if [ -n "$STATE_RESTORE" ]; then
+              printf '%s\n' "$STATE_RESTORE" | while IFS= read -r f; do git checkout FETCH_HEAD -- "$f"; done
+            fi
             git reset -q
             echo "State restored:"; git ls-tree -r --name-only FETCH_HEAD | head -50
           else
@@ -77,7 +83,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -q --orphan state-new
-          git rm -r -q --cached . || true
+          # -f: без него git rm отказывается очищать индекс, если файлы из восстановленной ветки state
+          # отличаются от рабочего дерева, и в state попадали код/settings.json/workflow.
+          git rm -r -q -f --cached .
           STATE_FILES=$(ls *.json *.txt 2>/dev/null | grep -v -E '^(requirements|cmc_rank_snapshot|settings)' || true)
           git add -f $STATE_FILES
           if [ -d stats ]; then git add -f stats; fi

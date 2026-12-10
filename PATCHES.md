@@ -104,3 +104,7 @@
 ## Шорт разрешён при BTC 4H TRANSITION (11.12.2026)
 - `block_btc_4h_regimes_short`: `['TRANSITION', 'UNKNOWN']` → `['UNKNOWN']` (в `settings.json` и в `DEFAULTS` public_signals.py). Лонги не менялись: по-прежнему блокируются при TRANSITION / UNKNOWN / DOWNTREND. Размер риска и фильтр шока не менялись.
 - Аннотации `would_block_regime` бумажных моделей (VWAP_RANGE_REV_1H, PUMP_FADE_SHORT_15M_1H) используют ту же настройку, поэтому для шортов в TRANSITION теперь false. Ранее записанные аннотации не пересчитываются.
+
+## Ветка state больше не перезаписывает код и настройки main (T-8)
+- Причина: шаг Restore делал `git checkout FETCH_HEAD -- .` и возвращал из ветки state все файлы, включая код, `settings.json` и workflow. Ветка state содержала их старые копии, потому что шаг Save не мог очистить индекс (`git rm -r --cached .` без `-f` падал с «staged content different…»), и в state попадали код/настройки.
+- Исправление: Restore восстанавливает только файлы состояния (json/txt в корне и `stats/`, кроме `settings.json`, `requirements.txt`, `cmc_rank_snapshot.json`). Save очищает индекс с `-f`, поэтому в state попадают только файлы состояния. Force-push ветки state сохранён. Расписание GitHub не возвращалось.
