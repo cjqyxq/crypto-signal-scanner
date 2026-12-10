@@ -68,3 +68,8 @@
 - `bingx_account.py`: `snapshot(..., report_days)` дополнительно считает PnL периода и с даты старта (только GET /user/income, только когда отчёт уходит в этом запуске); `max_calls` 40.
 - Тесты: `tests/test_protection_report.py`.
 
+## Ещё (t35u–t37u)
+- `only_a_signals` по умолчанию true; momentum-вселенная — все перпы выше $300k, пул потоков + кэш `pending`; шапка суточного отчёта (статус/макс. риск/этап/Только A/число live-моделей), уведомление на каждый переход защиты (`PUBLIC_PROTECT_REDUCE/STOP`).
+- Временный override `protection.disabled_until` (до 2026-12-11T00:00Z отключены все стопы по дневному убытку, затем включаются сами).
+- Портфель BingX: `portfolio.py`, расширение `bingx_account.snapshot` (positions/trades), раздел «Портфель» в отчёте, уведомления о закрытии (`PRIVATE:PFCLOSE:`), `tests/test_portfolio.py`.
+

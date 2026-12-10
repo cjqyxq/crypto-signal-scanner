@@ -27,7 +27,7 @@
     "a_min": 6.5,
     "b_min": 4.5
   },
-  "only_a_signals": false,
+  "only_a_signals": true,
   "btc_shock": {
     "enabled": true,
     "h1_pct": 1.5,
@@ -85,7 +85,13 @@
     "use_daily_pnl": true,
     "notify_unavailable": true,
     "timeout_s": 10,
-    "max_calls": 40
+    "max_calls": 40,
+    "portfolio": true,
+    "notify_close": true,
+    "portfolio_lookback_days": 7,
+    "match_window_hours": 2,
+    "match_price_tol_pct": 1.0,
+    "close_notice_window_hours": 3
   },
   "funding_filter": {
     "enabled": true,
@@ -125,8 +131,8 @@
   "momentum_ls": {
     "enabled": true,
     "rebalance_days": 5,
-    "universe_size": 45,
-    "min_quote_volume_usd": 5000000,
+    "universe_size": 1000,
+    "min_quote_volume_usd": 300000,
     "lookbacks_days": [
       14,
       28,
@@ -137,7 +143,9 @@
     "n_short": 5,
     "fee_pct": 0.05,
     "start_equity": 100.0,
-    "pace_s": 0.15,
+    "pace_s": 0.1,
+    "workers": 4,
+    "time_budget_s": 150,
     "curve_keep_days": 120
   },
   "protection": {

@@ -23,6 +23,7 @@ from market_regime_gate import _asof_4h
 import cvd_flow
 import deriv_data
 import momentum_ls
+import portfolio
 from public_stats import (bump, reason_key, build_daily, build_summary, write_stats, daily_text, pf_stats)
 
 DAY_MS = 86_400_000
@@ -42,7 +43,7 @@ DEFAULTS = {
     'promote_min_pf': 1.0,
     # грейд сигнала A/B/C: баллы 0..9 (модель+PF до 4, режим BTC до 2, RR до 1, объём до 1, стоп до 1)
     'grading': {'enabled': True, 'a_min': 6.5, 'b_min': 4.5},
-    'only_a_signals': False,             # true: в Telegram только грейд A, B ведётся как C (бумажный учёт)
+    'only_a_signals': True,              # true: в Telegram только грейд A, B ведётся как C (бумажный учёт)
     # шок BTC: падение блокирует лонги по альтам, рост — шорты (live; paper-only только помечаются)
     'btc_shock': {'enabled': True, 'h1_pct': 1.5, 'h4_pct': 3.0},
     # фильтр волатильности: ATR14 в % от цены на ТФ модели
@@ -58,7 +59,10 @@ DEFAULTS = {
     # закрытые сделки для разгона риска, дневной PnL для лимита, пропуск монет с открытой позицией. Данные счёта
     # нигде не сохраняются и не логируются (только в Telegram-сообщения владельцу).
     'account': {'enabled': True, 'count_trades_since': '2026-12-10', 'use_equity': True, 'use_positions_filter': True,
-                'use_daily_pnl': True, 'notify_unavailable': True, 'timeout_s': 10, 'max_calls': 40},
+                'use_daily_pnl': True, 'notify_unavailable': True, 'timeout_s': 10, 'max_calls': 40,
+                # портфель: открытые позиции + реальные сделки, привязка к сигналам (только Telegram, в state/логах ничего нет)
+                'portfolio': True, 'notify_close': True, 'portfolio_lookback_days': 7, 'match_window_hours': 2,
+                'match_price_tol_pct': 1.0, 'close_notice_window_hours': 3},
     # funding-фильтр (только аннотация funding / funding_pass у каждого сигнала; блокирует live лишь при enforce_live)
     'funding_filter': {'enabled': True, 'enforce_live': False, 'long_max_pct8h': 0.05, 'short_min_pct8h': 0.0,
                        'long_max_annualized_pct': None},
@@ -67,9 +71,9 @@ DEFAULTS = {
               'pace_s': 1.0, 'keep_hours': 40, 'oi_min_change_pct': 1.0, 'breakout_donchian': 20,
               'breakout_vol_ratio': 1.5, 'breakout_min_oi_change_pct': 2.0, 'breakout_oi_lookback_bars': [1, 2, 3]},
     # бумажный лонг/шорт-портфель кросс-секционного моментума (никогда не уходит в Telegram, слоты не занимает)
-    'momentum_ls': {'enabled': True, 'rebalance_days': 5, 'universe_size': 45, 'min_quote_volume_usd': 5000000,
+    'momentum_ls': {'enabled': True, 'rebalance_days': 5, 'universe_size': 1000, 'min_quote_volume_usd': 300000,
                     'lookbacks_days': [14, 28, 56], 'skip_days': 1, 'n_long': 5, 'n_short': 5, 'fee_pct': 0.05,
-                    'start_equity': 100.0, 'pace_s': 0.15, 'curve_keep_days': 120},
+                    'start_equity': 100.0, 'pace_s': 0.1, 'workers': 4, 'time_budget_s': 150, 'curve_keep_days': 120},
     # защита внутри суток (UTC): PnL суток <= -reduce_at_pct -> риск остальных сигналов x reduce_factor;
     # <= -stop_at_pct -> новые сигналы до следующих суток; жёсткий предел daily_loss_limit_pct остаётся запасным
     'protection': {'enabled': True, 'reduce_at_pct': 2.0, 'reduce_factor': 0.5, 'stop_at_pct': 3.0,
@@ -138,6 +142,8 @@ def load_settings(root=None):
         s['weighting']['enabled'] = False
     if os.getenv('ONLY_A_SIGNALS', '').strip() in ('1', 'true', 'True'):
         s['only_a_signals'] = True
+    elif os.getenv('ONLY_A_SIGNALS', '').strip() in ('0', 'false', 'False'):
+        s['only_a_signals'] = False
     for env, key in ENV_FLOAT.items():
         raw = os.getenv(env, '').strip()
         if raw:
@@ -741,7 +747,7 @@ def _money(x):
     return f"{'+' if x >= 0 else '−'}${abs(x):.2f}"
 
 
-def daily_report_text(ps, now, s, summary, stage, acct=None, equity=None):
+def daily_report_text(ps, now, s, summary, stage, acct=None, equity=None, status=None, pf_trades=None):
     """Короткий русский отчёт за прошедшие report_every_days суток UTC. Уходит только в Telegram (в state/логи не пишется;
     в state копятся лишь R/оценка $ по бумажной модели и грубые флаги защиты)."""
     n_days = max(int(s.get('report_every_days', 1) or 1), 1)
@@ -756,7 +762,22 @@ def daily_report_text(ps, now, s, summary, stage, acct=None, equity=None):
     r_per = sum(v['r'] for v in closed)
     cum = _cum_update(ps, s)
     period = 'вчера' if n_days == 1 else f'за {n_days} сут.'
-    lines = [f"📅 Отчёт {_utc_key(lo)}" + ('' if n_days == 1 else f" — {_utc_key(day0 - DAY_MS)}") + " (UTC)",
+    st = status or {}
+    head = {'PAUSE': '⛔ Пауза до 00:00 UTC', 'REDUCE': f"🛡 Защита: риск ×{float(s['protection'].get('reduce_factor', 0.5)):g}"}.get(
+        st.get('state'), '✅ Торговля разрешена')
+    if st.get('protection_off'):
+        head += ' (защита по дневному убытку временно отключена)'
+    if stage['name'] == 'ramp':
+        stage_txt = f"разгон {stage['count']}/{stage['threshold']}" if stage.get('count') is not None else f"разгон (до {stage['threshold']} сделок)"
+    else:
+        stage_txt = f"полный риск (≥{stage['threshold']} сделок)"
+    max_risk = float(stage.get('cap', s['risk_pct'])) * (float(s['protection'].get('reduce_factor', 0.5)) if st.get('state') == 'REDUCE' else 1.0)
+    n_live = len(s['active_models'])
+    paused = st.get('paused', 0)
+    lines = [head,
+             f"Макс. риск {max_risk:g}% · Этап: {stage_txt} · Только A: {'вкл' if s.get('only_a_signals') else 'выкл'} · "
+             f"Live-моделей: {n_live - paused}" + (f" из {n_live} (на паузе {paused})" if paused else ''),
+             f"📅 Отчёт {_utc_key(lo)}" + ('' if n_days == 1 else f" — {_utc_key(day0 - DAY_MS)}") + " (UTC)",
              f"Сигналов {period}: {len(sent)} · TP {tp} · SL {sl} · по времени {te} · ещё открыто {opn}"]
     if acct and acct.get('pnl_prev') is not None:
         money = f"BingX: {_money(acct['pnl_prev'])} {period}"
@@ -776,7 +797,6 @@ def daily_report_text(ps, now, s, summary, stage, acct=None, equity=None):
         lines.append(f"Лучшая live-модель: {f(best)}" + ('' if len(models) < 2 else f" · худшая: {f(worst)}"))
     else:
         lines.append('Live-модели: закрытых сделок пока нет')
-    lines.append(stage_line(stage, s))
     days = [ps['stats'].get('days', {}).get(_utc_key(lo + i * DAY_MS), {}) for i in range(n_days)]
     reduced = sum(d.get('risk_reduced', 0) for d in days)
     stopped = any(d.get('protect_stop') for d in days)
@@ -789,6 +809,8 @@ def daily_report_text(ps, now, s, summary, stage, acct=None, equity=None):
     if lim:
         prot.append('дневной лимит −' + f"{float(s['daily_loss_limit_pct']):g}%")
     lines.append('Защита: ' + ('; '.join(prot) if prot else 'не срабатывала'))
+    if acct and (pf_trades is not None or acct.get('positions') is not None):
+        lines.append(portfolio.section(acct.get('positions'), pf_trades or [], now))
     pm = [(m, o['all']) for m, o in (summary.get('paper_only') or {}).items() if o['all']['n']]
     pm.sort(key=lambda kv: -kv[1]['total_r'])
     if pm:
@@ -1007,7 +1029,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         ps['sent'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
                                  'risk_pct': round(sizing['real_risk_pct'], 4),
                                  **({} if equity else {'notional': round(sizing['notional'], 2)}),
-                                 'grade': g['grade'], 'score': g['score'], **note(row, s)}
+                                 'grade': g['grade'], 'score': g['score'], 'side': side, 'entry': row['reference_close'],
+                                 'stop': row['stop'], **note(row, s)}
         if protect_factor:
             bump(dayc, 'risk_reduced')
         bump(dayc, 'sent'); bump(dayc['sent_by_model'], row['strategy']); bump(dayc['sent_by_grade'], g['grade'])
@@ -1019,11 +1042,17 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     if tier == 'STOP':
         dayc['protect_stop'] = True
     # одно уведомление об остановке: при пересечении −stop_at ... либо (запасной предел −6.7%) сообщение о лимите
+    reduce_key = 'PUBLIC_PROTECT_REDUCE:' + day_key
+    if tier == 'REDUCE' and reduce_key not in state.get('notified', {}):
+        notifications.append((reduce_key,
+            (f"🛡 Защита: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
+             f"🛡 Защита: бумажный результат отправленных сигналов за сутки UTC {day_r:+.2f}R ≈ {day_pct:+.1f}% депозита ")
+            + f"(порог −{float(prot['reduce_at_pct']):g}%). Риск следующих сигналов ×{protect_factor:g} до 00:00 UTC."))
     if tier == 'STOP' and not halted and stop_key not in state.get('notified', {}) \
             and halt_key not in state.get('notified', {}):
         notifications.append((stop_key,
-            (f"🛑 Защита: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
-             f"🛑 Защита: бумажный результат отправленных сигналов за сутки UTC {day_r:+.2f}R ≈ {day_pct:+.1f}% депозита ")
+            (f"⛔ Пауза до 00:00 UTC: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
+             f"⛔ Пауза до 00:00 UTC: бумажный результат отправленных сигналов за сутки UTC {day_r:+.2f}R ≈ {day_pct:+.1f}% депозита ")
             + f"(порог −{float(prot['stop_at_pct']):g}%). Новые сигналы не отправляются до следующих суток "
               "(00:00 UTC = 07:00 по Новосибирску)."))
     if halted and halt_key not in state.get('notified', {}) and stop_key not in state.get('notified', {}):
@@ -1052,9 +1081,29 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     prev_dt = datetime.fromtimestamp((day0 - DAY_MS) / 1000, timezone.utc)
     prev_key = prev_dt.strftime('%Y-%m-%d')
     daily_key = 'PUBLIC_DAILY:' + day_key
+    # портфель BingX: реальные сделки <-> отправленные сигналы (в памяти; наружу — только Telegram)
+    pf_trades = None
+    acfg = s['account']
+    if acct and acct.get('trades') is not None and acfg.get('portfolio', True):
+        try:
+            pf_trades = portfolio.match(acct['trades'], portfolio.signal_view(ps['sent']),
+                                        window_ms=int(float(acfg.get('match_window_hours', 2)) * 3_600_000),
+                                        price_tol=float(acfg.get('match_price_tol_pct', 1.0)) / 100)
+            fresh, ps['pf_seen'] = portfolio.new_closures(pf_trades, ps.get('pf_seen'), now,
+                                                          int(float(acfg.get('close_notice_window_hours', 3)) * 3_600_000))
+            if acfg.get('notify_close', True):
+                for tr in fresh:                           # префикс PRIVATE: — scanner не пишет ключ (и время) в state
+                    notifications.append(('PRIVATE:PFCLOSE:' + tr['hid'][:10], portfolio.close_text(tr)))
+        except Exception as e:
+            pf_trades = None
+            print('PUBLIC portfolio failed:', type(e).__name__)
+    report_status = {'state': 'PAUSE' if (halted or tier == 'STOP') else ('REDUCE' if tier == 'REDUCE' else 'OK'),
+                     'protection_off': protection_off,
+                     'paused': sum(1 for m in s['active_models'] if ((weights or {}).get('models', {}).get(m) or {}).get('paused'))}
     if report_days_due(state, now, s):
         try:
-            notifications.append((daily_key, daily_report_text(ps, now, s, summary, stage, acct, equity)))
+            notifications.append((daily_key, daily_report_text(ps, now, s, summary, stage, acct, equity, status=report_status,
+                                                                    pf_trades=pf_trades)))
         except Exception as e:                        # отчёт не должен ломать выдачу сигналов
             print('PUBLIC daily report failed:', type(e).__name__)
     # чистка
