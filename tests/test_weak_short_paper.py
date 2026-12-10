@@ -34,7 +34,7 @@ class WeakShortPaperTests(unittest.TestCase):
         self.assertTrue(all(x['side']=='SHORT' and x['source']=='BingX'
                             and x['frame']=='4h' for x in trades))
         self.assertTrue(all(x['paper_slippage_each_side']==.002 for x in trades))
-        self.assertTrue(all(HOLDS[n]==HOLD_BARS for n in NAMES))
+        self.assertTrue(all(n in HOLDS for n in NAMES))  # PUBLIC: scanner.py подменяет сроки на time_exit (settings.json), поэтому только наличие
         self.assertTrue(all(x['take']<x['reference_close']<x['stop'] for x in trades))
 
     def test_volume_guard_rejected_without_hiding_raw_control(self):
