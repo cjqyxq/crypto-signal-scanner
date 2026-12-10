@@ -7,10 +7,8 @@ on:
         description: 'true = только сводка по счёту BingX (read-only) в Telegram, без сканирования'
         type: boolean
         default: false
-  schedule:
-    # UTC. 7 минут после границы 15-минутной свечи. GitHub-расписание работает
-    # "по возможности", точное время запуска не гарантируется.
-    - cron: '7,22,37,52 * * * *'
+  # Встроенное расписание GitHub отключено: запуск каждые 15 минут
+  # (7,22,37,52 UTC) делает внешний cron-job.org через workflow_dispatch.
 
 # contents: write нужен, чтобы сохранять состояние сканера в ветку "state".
 permissions:
