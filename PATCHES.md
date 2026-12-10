@@ -85,3 +85,8 @@
 - `public_signals.py`: `exit_mode`, `partial_be`, `pyramiding`, `streak_boost`; `account_modes` (учётный R закрытых сигналов), `exit_plan_lines`, `pyramid_plan`, `exit_alerts`, `exit_modes_summary`, `win_streak`/`streak_info`/`boosted_risk`.
 - Учётный `r` записей `sent`/`virtual` теперь по `exit_mode` (partial_be): влияет на адаптивные веса, суточный/защитный учёт; исходные R сохраняются в `r_plain`.
 - Тесты: `tests/test_t43_t44.py`.
+
+## t46u
+- `account_report.py` (новый): сводка по счёту в Telegram; `bingx_account.snapshot` хранит в памяти `balance_raw`/`positions_raw`.
+- `.github/workflows/skan.yml`: вход `account_report`; шаги scan/save-state пропускаются при нём.
+- `public_signals.py`: `promotion_candidates`, `promotion_lines`, настройка `promotion`. Тесты: `tests/test_t46.py`.

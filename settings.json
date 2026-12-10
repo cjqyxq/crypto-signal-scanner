@@ -249,6 +249,16 @@
     },
     "no_adds_day_pct": 2.0
   },
+  "promotion": {
+    "enabled": true,
+    "mode": "suggest",
+    "min_pf": 1.3,
+    "min_trades": 25,
+    "near_min_trades": 15,
+    "min_days": 14,
+    "wr_warn": 45.0,
+    "weight_pct": 1.0
+  },
   "streak_boost": {
     "enabled": true,
     "wins": 3,
