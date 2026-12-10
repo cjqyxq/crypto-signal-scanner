@@ -49,10 +49,22 @@
 - Тесты: `tests/test_cvd_flow.py`; `tests/test_weak_short_paper.py` — проверка сроков удержания ослаблена (их подменяет time_exit).
 
 ## Изменение риска (t28u)
-- `risk_pct` 2% (было 1%), веса ⭐ 2% / плюс 1.5% / минус 1%; до 10 сделок: оригинальные шорты 2%, лонг 1.5%; `ROLLING_VWAP_REV_SHORT_15M` и `WEAK_BREAKDOWN…` — 1%; дневной лимит −4% (было −3%). 4 сигнала/сутки и плечо ≤ 5× без изменений. Тесты обновлены (+`RiskScaleTests`).
+- `risk_pct` 2% (было 1%), веса ⭐ 2% / плюс 1.5% / минус 1%; до 10 сделок: оригинальные шорты 2%, лонг 1.5%; `ROLLING_VWAP_REV_SHORT_15M` и `WEAK_BREAKDOWN…` — 1%; дневной лимит −4% (было −3%; с t34u — −6.7%, защита −2%/−3%). 4 сигнала/сутки и плечо ≤ 5× без изменений. Тесты обновлены (+`RiskScaleTests`).
 
 ## Разгон риска (t30u)
 - `public_signals.py`: `ramp_stage` (устойчивый счётчик закрытых live-сигналов `state.public_signals.ramp`), `apply_ramp` (риски и веса × `risk_ramp.factor`), `stage_line`; этап в сигнале, недельной сводке и `public_signals_latest.json → risk_stage`. Настройки `settings.json → risk_ramp` (`trades_threshold`=10, `factor`=0.5, `force_stage`, `offset`, `enabled`). Тесты: `RampTests`.
 
 ## Read-only счёт BingX (t31u)
 - `bingx_account.py` (новый): allowlist-гард (только GET, 4 пути), подписанный клиент без редиректов, снимок аккаунта в памяти; `public_signals.py`: эквити для размера, реальные закрытые сделки для разгона, дневной PnL, пропуск монет с позицией, одно уведомление в сутки при недоступности; `scanner.py`: снимок перед `prepare`, в лог только статус; `skan.yml`: env `BINGX_API_KEY`/`BINGX_SECRET_KEY` из secrets. Данные счёта нигде не сохраняются. Тесты: `tests/test_bingx_account.py`.
+
+## Paper-only: моментум-портфель, funding, OI (t32u)
+- Новые файлы: `deriv_data.py` (funding/тикеры/ряд OI), `deriv_models.py` (BREAKOUT_OI_VOL_4H, OI_PRICE_EXPANSION_REAL_OI_SHORT/LONG_1H), `momentum_ls.py` (MOMENTUM_LS_PORTFOLIO), `tests/test_deriv_t32.py`.
+- `public_signals.py`: `funding_note`/`note` (funding_pct8h, funding_pass на каждом sent/virtual/paper), `funding_filter.enforce_live` (по умолчанию false), настройки `deriv`, `momentum_ls`, три новых paper-only модели, строки в недельной сводке; `public_stats.py`: `by_funding_pass`, `funding_all`.
+- `scanner.py`: один запрос funding + тикеров за запуск, снимок OI 12 монет, обновление портфеля, кандидаты OI/пробоя по этим 12 монетам. Ошибки не роняют скан.
+- `paper_journal.py`: HOLDS и префикс `BREAKOUT_`.
+
+## Защита по суткам и суточный отчёт (t33u)
+- `public_signals.py`: настройки `protection`, `daily_report_telegram=true`, `report_every_days`; тиры REDUCE/STOP (`PROTECTION_STOP`, уведомление `PUBLIC_PROTECT_STOP:`), строка «Защита» в сигнале, `report_days_due`, `daily_report_text`, накопительные `ps['cum']` (R и бумажная оценка $).
+- `bingx_account.py`: `snapshot(..., report_days)` дополнительно считает PnL периода и с даты старта (только GET /user/income, только когда отчёт уходит в этом запуске); `max_calls` 40.
+- Тесты: `tests/test_protection_report.py`.
+
