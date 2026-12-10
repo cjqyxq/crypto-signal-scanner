@@ -196,6 +196,77 @@ class DailyReportTests(tx.Base):
         self.assertEqual(len(self.sig(notes)), 1)
 
 
+class DashboardAndTransitionTests(tx.Base):
+    S_ON = dict(S, daily_report_telegram=True)
+
+    def report(self, sent, settings=None, ramp_closed=None):
+        (notes, rep), st = self.run_prepare([], state=state_with(sent), settings=settings or self.S_ON)
+        txt = [n[1] for n in notes if n[0].startswith('PUBLIC_DAILY')]
+        return txt[0] if txt else None, notes, rep, st
+
+    def test_header_allowed_with_stage_only_a_and_models(self):
+        s = dict(self.S_ON, only_a_signals=True, risk_ramp=dict(S['risk_ramp'], force_stage=None))
+        text, notes, rep, st = self.report({}, s)
+        first, second = text.splitlines()[:2]
+        self.assertEqual(first, '✅ Торговля разрешена')
+        for part in ('Макс. риск 1%', 'Этап: разгон 0/10', 'Только A: вкл', 'Live-моделей: 5'):
+            self.assertIn(part, second)
+        text, *_ = self.report({}, dict(self.S_ON, only_a_signals=False))
+        self.assertIn('Только A: выкл', text.splitlines()[1])
+
+    def test_header_full_stage_and_reduce_and_pause(self):
+        full = dict(self.S_ON, risk_ramp=dict(S['risk_ramp'], force_stage='full'))
+        text, *_ = self.report({}, full)
+        self.assertIn('Макс. риск 2%', text.splitlines()[1])
+        self.assertIn('полный риск', text.splitlines()[1])
+        # −2%: «Защита: риск ×0.5», макс. риск 1%
+        text, *_ = self.report(closed_sent(1, -1.0, 2.0), full)
+        self.assertEqual(text.splitlines()[0], '🛡 Защита: риск ×0.5')
+        self.assertIn('Макс. риск 1%', text.splitlines()[1])
+        text, *_ = self.report(closed_sent(3, -0.5, 2.0), full)               # −3%
+        self.assertEqual(text.splitlines()[0], '⛔ Пауза до 00:00 UTC')
+        # временный override отключает защиту: в шапке — «разрешена» и пометка
+        ov = dict(full, protection=dict(S['protection'], disabled_until=ps._utc_key(NOW + DAY) + 'T00:00:00Z'))
+        text, *_ = self.report(closed_sent(3, -0.5, 2.0), ov)
+        self.assertTrue(text.splitlines()[0].startswith('✅ Торговля разрешена'))
+        self.assertIn('временно отключена', text.splitlines()[0])
+
+    def test_paused_models_counted_in_header(self):
+        stage = {'name': 'full', 'threshold': 10, 'cap': 2.0, 'count': 12}
+        text = ps.daily_report_text({'sent': {}, 'virtual': {}, 'paper': {}, 'stats': {'days': {}}}, NOW, self.S_ON,
+                                    {'live_sent': {}, 'paper_only': {}}, stage, status={'state': 'OK', 'paused': 1})
+        self.assertIn('Live-моделей: 4 из 5 (на паузе 1)', text)
+
+    def test_one_message_per_transition(self):
+        keys = lambda notes: [k.split(':')[0] for k, _ in notes if k.startswith('PUBLIC_PROTECT') or k.startswith('PUBLIC_HALT')]
+        # вход в REDUCE -> одно сообщение, повтор запуска — тишина
+        (notes, rep), st = self.run_prepare([], state=state_with(closed_sent(1, -1.0, 2.0)))
+        self.assertEqual(keys(notes), ['PUBLIC_PROTECT_REDUCE'])
+        for k, _ in notes:
+            st['notified'][k] = NOW
+        (notes, rep), st = self.run_prepare([], state=st)
+        self.assertEqual(keys(notes), [])
+        # REDUCE -> STOP (переход) -> одно сообщение о паузе
+        st['public_signals']['sent'].update(closed_sent(3, -0.5, 2.0))
+        (notes, rep), st = self.run_prepare([], state=st)
+        self.assertEqual(keys(notes), ['PUBLIC_PROTECT_STOP'])
+        for k, _ in notes:
+            st['notified'][k] = NOW
+        (notes, rep), st = self.run_prepare([], state=st)
+        self.assertEqual(keys(notes), [])
+        # сразу в STOP (без REDUCE) -> только сообщение о паузе
+        (notes, rep), st = self.run_prepare([], state=state_with(closed_sent(3, -0.5, 2.0)))
+        self.assertEqual(keys(notes), ['PUBLIC_PROTECT_STOP'])
+        self.assertIn('Пауза до 00:00 UTC', [t for k, t in notes if k.startswith('PUBLIC_PROTECT_STOP')][0])
+
+
+class OnlyADefaultTests(tx.Base):
+    def test_default_only_a_and_b_logged_not_sent(self):
+        s = ps.load_settings('/nonexistent')
+        self.assertTrue(s['only_a_signals'])
+        self.assertIs(ps.DEFAULTS['only_a_signals'], True)
+
+
 class SnapshotReportPnlTests(unittest.TestCase):
     def test_report_pnl_only_when_requested_and_read_only(self):
         class C(tba.FakeClient):

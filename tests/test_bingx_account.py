@@ -17,7 +17,7 @@ H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
 KEY, SECRET = 'KEY_abcdef123456', 'SECRET_zyxwvu987654'
-S = dict(ps.DEFAULTS, daily_report_telegram=False)             # force_stage=None: автоматический этап; суточный отчёт выкл. в тестах
+S = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False)             # force_stage=None: автоматический этап; суточный отчёт выкл. в тестах
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 
 

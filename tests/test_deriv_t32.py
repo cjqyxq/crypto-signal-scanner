@@ -144,6 +144,31 @@ class MomentumTests(unittest.TestCase):
         self.assertEqual(st['momentum_ls']['rebalances'], 2)
         self.assertGreater(st['momentum_ls']['fees_paid'], 0.1)
 
+    def test_wide_universe_not_top_n_and_resume_after_budget_cut(self):
+        syms, tickers = self._world(n=80)
+        # объёмы ниже порога исключаются, всё остальное (не только топ-N) входит во вселенную
+        for r in tickers['data']:
+            r['quoteVolume'] = '5000000'
+        tickers['data'][-1]['quoteVolume'] = '10'
+        now = 20_000 * DAY + 3 * HOUR
+        fetch = self._fetch(syms, tickers, now)
+        feed = dd.Feed(fetch)
+        cfg = {'enabled': True, 'rebalance_days': 5, 'min_quote_volume_usd': 1e6, 'pace_s': 0, 'workers': 4,
+               'n_long': 5, 'n_short': 5}
+        st = {}
+        r = ml.update(st, fetch, feed, now, dict(cfg, time_budget_s=-1))           # бюджет исчерпан до первой пачки
+        self.assertEqual(r['status'], 'REBALANCE_PARTIAL')
+        self.assertEqual(fetch.calls['n'], 0)
+        self.assertNotIn('retry_after_ms', st['momentum_ls'])                       # продолжение — со следующего запуска
+        # прогресс кэшируется: симулируем частичный прогресс и убеждаемся, что дозагружается только остаток
+        st['momentum_ls']['pending'] = {'today0': now // DAY * DAY, 'scores': {s: 0.01 for s in syms[:30]},
+                                        'tried': syms[:30]}
+        r = ml.update(st, fetch, dd.Feed(fetch), now + 15 * 60_000, dict(cfg, time_budget_s=100))
+        self.assertEqual(r['status'], 'REBALANCED')
+        self.assertEqual(fetch.calls['n'], 79 - 30)                                 # 79 выше порога, 30 уже в кэше
+        self.assertEqual(st['momentum_ls']['universe_n'], 79)
+        self.assertNotIn('pending', st['momentum_ls'])
+
     def test_pnl_and_funding_accrual(self):
         st = {'momentum_ls': {'equity': 100.0, 'positions': [
             {'sym': 'L', 'side': 1, 'entry': 100.0, 'notional': 50.0},
@@ -339,6 +364,8 @@ class RegistrationTests(unittest.TestCase):
         self.assertFalse(s['funding_filter']['enforce_live'])
         self.assertEqual(s['momentum_ls']['rebalance_days'], 5)
         self.assertEqual(len(s['deriv']['oi_symbols']), 12)
+        self.assertGreaterEqual(s['momentum_ls']['universe_size'], 500)
+        self.assertLessEqual(s['momentum_ls']['min_quote_volume_usd'], 1_000_000)
 
 
 if __name__ == '__main__':
