@@ -25,6 +25,7 @@ import deriv_data
 import exit_sim
 import filters4h
 import momentum_ls
+import bingx_account
 import portfolio
 from public_stats import (bump, reason_key, build_daily, build_summary, write_stats, daily_text, pf_stats)
 
@@ -105,6 +106,9 @@ DEFAULTS = {
     'vwap_range': {'enabled': True, 'vwap_bars': 12, 'sigma_mult': 1.0, 'er_bars': 72, 'er_max': 0.10, 'stop_mult': 1.5,
                    'min_quote_volume_usd': 300000, 'max_symbols': 400, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 60,
                    'live_min_stop_pct': 2.0, 'min_stop_pct': 0.05, 'max_stop_pct': 25.0},
+    # наблюдение за открытыми позициями BingX (только GET; алерты только в Telegram, см. position_watch.py)
+    'position_watch': {'enabled': True, 'alert_no_stop': True, 'max_leverage': 10.0, 'r_multiple': 1.0, 'liq_proximity': 0.3,
+                       'max_alerts_per_day': 6, 'min_age_min': 3, 'price_timeout_calls': 8},
     # исключение из only_a_signals: SHORT грейда B при режиме BTC 4H из regimes отправляется live с урезанным риском (≤ risk_cap_pct) и плечом ≤ max_leverage
     'b_short_transition': {'enabled': True, 'regimes': ['TRANSITION'], 'risk_cap_pct': 1.0, 'max_leverage': 5},
     'pump_fade': {'enabled': True, 'pump_min_pct': 15.0, 'pump_min_hours': 2, 'pump_max_hours': 8, 'min_quote_volume_usd': 300000,
@@ -122,7 +126,9 @@ DEFAULTS = {
     'stats_keep_days': 90,
     'deposit_usd': 80.0,
     'risk_pct': 2.0,                 # максимум риска на сделку, % депозита
-    'cost_pct': 0.2,
+    'cost_pct': 0.2,                     # запасной вариант, если fees.enabled=false: суммарные издержки (круг) в % от позиции
+    # комиссии в размере позиции: убыток по стопу ВКЛЮЧАЯ комиссии (вход+выход по тейкерской ставке) и проскальзывание = целевой риск
+    'fees': {'enabled': True, 'taker_fee_pct': 0.05, 'slippage_pct': 0.05},   # taker BingX 0.05% за сторону; slippage_pct — запас на сторону
     'leverages_shown': [5],
     'leverage': {'max_by_grade': {'A': 10, 'B': 5, 'C': 5}, 'steps': [10, 8, 6, 5, 4, 3, 2, 1], 'maint_margin_rate': 0.005,
                  'mmr_by_symbol': {}, 'liq_buffer_pct': 1.5},
@@ -150,7 +156,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch')
 
 
 def _deep(base, over):
@@ -268,7 +274,14 @@ def size_position(entry, stop, side, settings, contract=None):
     if (side == 'SHORT' and stop <= entry) or (side == 'LONG' and stop >= entry):
         return {'skip': 'STOP_ON_WRONG_SIDE'}
     deposit, risk_pct = float(settings['deposit_usd']), float(settings['risk_pct'])
-    cost = float(settings['cost_pct']) / 100
+    fcfg = settings.get('fees') or DEFAULTS['fees']
+    if fcfg.get('enabled', True):
+        taker = float(fcfg.get('taker_fee_pct', 0.05)) / 100
+        fee_frac = 2 * taker                                                    # вход + выход по стопу (объём выхода ≈ объёму входа)
+        cost = fee_frac + 2 * float(fcfg.get('slippage_pct', 0.05)) / 100
+    else:
+        fee_frac = None
+        cost = float(settings['cost_pct']) / 100
     risk_usd = deposit * risk_pct / 100
     notional = risk_usd / (stop_frac + cost)
     needed_lev = notional / deposit
@@ -296,11 +309,13 @@ def size_position(entry, stop, side, settings, contract=None):
         qty = float(f'{qty:.4g}')
         notional = qty * entry
     real_risk = notional * (stop_frac + cost)
+    price_risk = notional * stop_frac
     if capped and real_risk < float(settings.get('min_capped_risk_fraction', 0.5)) * risk_usd:
         return {'skip': 'NEEDS_OVER_MAX_LEVERAGE', 'notional': notional, 'needed_leverage': needed_lev,
                 'stop_pct': stop_frac * 100, 'risk_usd': risk_usd}
     return {'skip': None, 'stop_pct': stop_frac * 100, 'risk_usd': risk_usd, 'real_risk_usd': real_risk,
             'real_risk_pct': real_risk / deposit * 100, 'capped': capped,
+            'price_risk_usd': price_risk, 'cost_usd': real_risk - price_risk,
             'notional': notional, 'qty': qty, 'needed_leverage': needed_lev,
             'margins': {int(lev): notional / lev},
             'leverage': lev, 'lev_max': float(settings['max_leverage']), 'lev_stepped': stepped, 'mmr': mmr,
@@ -357,7 +372,8 @@ def sizing_line(sizing, settings, base, equity, margins):
     (тогда подпись «Депозит (настройка)»). Риск уже включает множители этапа разгона и защиты."""
     bal = float(equity) if equity else float(settings['deposit_usd'])
     label = 'Баланс' if equity else 'Депозит (настройка)'
-    return (f"{label} ${bal:.2f} → риск ${sizing['real_risk_usd']:.2f} ({sizing['real_risk_pct']:.2f}%) → "
+    extra = f" [стоп ${sizing['price_risk_usd']:.2f} + ком. ${sizing['cost_usd']:.2f}]" if 'price_risk_usd' in sizing else ''
+    return (f"{label} ${bal:.2f} → риск с комиссией ${sizing['real_risk_usd']:.2f} ({sizing['real_risk_pct']:.2f}%){extra} → "
             f"позиция ${sizing['notional']:.2f} ({sizing['qty']:g} {base}), маржа {margins}")
 
 
@@ -855,11 +871,20 @@ def _early_pf(ps, acct, s):
         return None
 
 
-def result_series(ps, pf_trades):
-    """[(время, R, причина)] по возрастанию времени: реальные сопоставленные сделки BingX, если есть, иначе отправленные сигналы."""
-    real = sorted((tr['exit_t'], float(tr['r']), None) for tr in (pf_trades or [])
-                  if tr.get('closed') and tr.get('r') is not None and tr.get('exit_t'))
-    if real:
+def result_series(ps, pf_trades, since_ms=0):
+    """[(время, R, причина)] по возрастанию времени: реальные закрытые сделки BingX, если история счёта доступна, иначе отправленные сигналы.
+    Сделка, сопоставленная с сигналом бота, даёт его R; ручная (без стопа бота) — ±1.0 по знаку чистого PnL (комиссии учтены), ноль — нейтральна.
+    Учитываются только сделки, закрытые не раньше since_ms (дата старта счёта, account.count_trades_since)."""
+    real = []
+    for tr in (pf_trades or []):
+        if not tr.get('closed') or not tr.get('exit_t') or int(tr['exit_t']) < int(since_ms or 0):
+            continue
+        if tr.get('r') is not None:
+            real.append((tr['exit_t'], float(tr['r']), None))
+        elif isinstance(tr.get('pnl'), (int, float)) and tr['pnl'] != 0:           # ручная сделка: победа/убыток по знаку PnL
+            real.append((tr['exit_t'], 1.0 if tr['pnl'] > 0 else -1.0, 'manual'))
+    real.sort(key=lambda x: x[0])
+    if real or pf_trades is not None:
         return real, 'account'
     sig = sorted((v['closed_ms'], float(v['r']), v.get('exit_reason')) for v in ps['sent'].values()
                  if v.get('status') == 'closed' and isinstance(v.get('r'), (int, float)) and v.get('closed_ms'))
@@ -886,7 +911,7 @@ def streak_info(ps, acct, s, now, day_pct, tier, halted, pf_trades=None):
     cfg = s['streak_boost']
     if not cfg.get('enabled', True):
         return {'n': 0, 'active': False, 'source': None}
-    series, source = result_series(ps, pf_trades)
+    series, source = result_series(ps, pf_trades, bingx_account.parse_date_ms((s.get('account') or {}).get('count_trades_since', '')))
     n = win_streak(series, cfg)
     blocked = bool(tier or halted or day_pct <= -float(s['protection'].get('reduce_at_pct', 2)))
     return {'n': n, 'active': n >= int(cfg.get('wins', 3)) and not blocked, 'source': source, 'blocked': blocked}
@@ -1246,7 +1271,12 @@ def ramp_stage(ps_state, s, real_count=None):
     rs['counted'] = sorted(counted & set(ps_state['sent']))        # хранить id только живых записей
     thr = int(cfg.get('trades_threshold', 10))
     source = 'signals' if real_count is None else 'account'
-    count = int(rs['closed'] if real_count is None else real_count) + int(cfg.get('offset', 0) or 0)
+    if real_count is not None:
+        rs['acct_count'] = max(int(rs.get('acct_count', 0) or 0), int(real_count))     # непрозрачный счётчик: запасной вариант, если BingX недоступен
+        base = int(real_count)
+    else:                                                      # история счёта недоступна в этом запуске — не откатываемся назад
+        base = max(int(rs['closed']), int(rs.get('acct_count', 0) or 0))
+    count = base + int(cfg.get('offset', 0) or 0)
     forced = cfg.get('force_stage')
     if not cfg.get('enabled', True):
         name = 'full'

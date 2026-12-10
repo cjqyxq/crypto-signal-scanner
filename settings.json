@@ -272,6 +272,16 @@
     "min_stop_pct": 0.05,
     "max_stop_pct": 25.0
   },
+  "position_watch": {
+    "enabled": true,
+    "alert_no_stop": true,
+    "max_leverage": 10.0,
+    "r_multiple": 1.0,
+    "liq_proximity": 0.3,
+    "max_alerts_per_day": 6,
+    "min_age_min": 3,
+    "price_timeout_calls": 8
+  },
   "b_short_transition": {
     "enabled": true,
     "regimes": [
@@ -333,6 +343,11 @@
   "deposit_usd": 80.0,
   "risk_pct": 2.0,
   "cost_pct": 0.2,
+  "fees": {
+    "enabled": true,
+    "taker_fee_pct": 0.05,
+    "slippage_pct": 0.05
+  },
   "leverages_shown": [
     5
   ],

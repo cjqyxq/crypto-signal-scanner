@@ -36,7 +36,7 @@ class BShortTransitionTests(unittest.TestCase):
         self.assertIn('Исключение: грейд B', text)
         sent = st['public_signals']['sent']['b1'] if 'public_signals' in st else None
         # риск не выше 1% (вес модели 2% урезан до 1%)
-        self.assertIn('риск $0.80 (1.00%)', text)
+        self.assertIn('риск с комиссией $0.80 (1.00%)', text)
         self.assertIn('маржа 5×', text)
         self.assertNotIn('10×', text)
 
@@ -79,7 +79,7 @@ class BShortTransitionTests(unittest.TestCase):
         (notes, rep), st = self.run_prepare([row(rid='b1')], settings=s2)
         text = notes[0][1]
         self.assertIn('[B · TRANSITION · риск 0.5%]', text)
-        self.assertIn('риск $0.40 (0.50%)', text)
+        self.assertIn('риск с комиссией $0.40 (0.50%)', text)
         self.assertNotIn('5×', text.split('Плечо')[1].split('\n')[0])
 
     def test_regimes_configurable(self):
