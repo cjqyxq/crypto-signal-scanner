@@ -24,6 +24,7 @@ from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
 import bingx_account  # PUBLIC: read-only аккаунт
 import http_retry
+import position_watch
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
 import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
@@ -1098,12 +1099,20 @@ def main():
     # BTC-4H-regime and min-stop filters, position sizing and a daily loss guard.
     # PUBLIC: READ-ONLY аккаунт BingX (только подписанные GET по allowlist; данные только в памяти, в лог — лишь статус)
     _pub_s2=public_signals.load_settings(ROOT)
-    _acct=bingx_account.snapshot(_pub_s2['account'],os.environ,int(time.time()*1000),report_days=public_signals.report_days_due(state,int(time.time()*1000),_pub_s2))
+    _acct=bingx_account.snapshot(dict(_pub_s2['account'],watch_orders=bool((_pub_s2.get('position_watch') or {}).get('enabled',True))),os.environ,int(time.time()*1000),report_days=public_signals.report_days_due(state,int(time.time()*1000),_pub_s2))
     public_signals.ACCOUNT=_acct
     print(bingx_account.status_line(_acct))
     notifications,public_signals_report=public_signals.prepare(
         ROOT,paper_state,lab_for_profit,state,marketdata,int(time.time()*1000),
         contracts_payload=contracts)
+    try:
+        # Наблюдение за открытыми позициями (GET; алерты только в Telegram, ключи PRIVATE: не попадают в state; в лог — только счётчики)
+        _pw_notes,_pw_info=position_watch.run(state,_acct,_pub_s2,http_json,os.environ,int(time.time()*1000),
+                                              (state.get('public_signals') or {}).get('sent'))
+        notifications.extend(_pw_notes)
+        print(f"position_watch: positions_checked={_pw_info['positions_checked']} alerts={_pw_info['alerts']} orders={_pw_info['orders']}")
+    except Exception as e:
+        print('position_watch: error ('+type(e).__name__+')')
     try:
         notifications.extend(_liq_notes)
         print(f"liquidations: source={_liq_info.get('source')} coins_ok={_liq_info.get('coins_ok')}/{_liq_info.get('checked')} alerts={len(_liq_notes)} errors={_liq_info.get('errors')} model_candidates={_liq_cands}")

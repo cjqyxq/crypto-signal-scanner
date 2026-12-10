@@ -23,6 +23,7 @@ ALLOWED_PATHS = frozenset({
     '/openApi/swap/v2/user/positions',          # открытые позиции
     '/openApi/swap/v2/user/income',             # история PnL / комиссии / фандинг
     '/openApi/swap/v2/trade/allFillOrders',     # история исполнений (закрытые сделки)
+    '/openApi/swap/v2/trade/openOrders',        # открытые/условные ордера (только чтение: есть ли стоп-лосс у позиции)
 })
 # Явный запрет (defense in depth): даже если allowlist когда-нибудь расширят по ошибке
 DENY_RE = re.compile(r'(?i)(trade/order|placeorder|cancel|close|leverage|margin|transfer|withdraw|'
@@ -151,8 +152,32 @@ def parse_positions_detail(data):
         side = ps if ps in ('LONG', 'SHORT') else ('LONG' if amt > 0 else 'SHORT')
         entry = _f(p.get('avgPrice') if p.get('avgPrice') is not None else p.get('entryPrice'))
         notional = abs(_f(p.get('positionValue'))) or abs(amt) * (entry or _f(p.get('markPrice')))
+        lev = _f(p.get('leverage'), 0.0)
+        liq = _f(p.get('liquidationPrice'), 0.0)
+        mark = _f(p.get('markPrice'), 0.0)
         out.append({'sym': portfolio.base_symbol(p.get('symbol')), 'side': side, 'entry': entry, 'qty': abs(amt),
-                    'notional': notional, 'upnl': _f(p.get('unrealizedProfit'))})
+                    'notional': notional, 'upnl': _f(p.get('unrealizedProfit')),
+                    'lev': lev or None, 'liq': liq if liq > 0 else None, 'mark': mark if mark > 0 else None,
+                    'pid': str(p.get('positionId') or ''), 'opened': int(_f(p.get('createTime'), 0)) or None,
+                    'raw_symbol': str(p.get('symbol') or '')})
+    return out
+
+
+STOP_TYPES = frozenset({'STOP_MARKET', 'STOP', 'TRAILING_STOP_MARKET', 'TRAILING_TP_SL', 'TRIGGER_MARKET', 'TRIGGER_LIMIT'})
+
+
+def parse_open_orders(data):
+    """Открытые ордера -> [{'sym','side','pos_side','type','stop'}] (только в памяти). Стоп-лосс = условный ордер типа STOP*."""
+    rows = data if isinstance(data, list) else (data or {}).get('orders', []) if isinstance(data, dict) else []
+    out = []
+    for o in rows:
+        if not isinstance(o, dict):
+            continue
+        ps = str(o.get('positionSide') or '').upper()
+        out.append({'sym': portfolio.base_symbol(o.get('symbol')), 'side': str(o.get('side') or '').upper(),
+                    'pos_side': ps if ps in ('LONG', 'SHORT') else None,
+                    'type': str(o.get('type') or o.get('origType') or '').upper(),
+                    'stop': _f(o.get('stopPrice'), 0.0) or None})
     return out
 
 
@@ -182,7 +207,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
 
     {'ok': bool, 'reason': str|None, 'parts': {'balance','positions','pnl','history'} -> 'ok'|код,
      'equity','open_symbols','pnl_today','closed_trades'}"""
-    out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None,
+    out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None, 'open_orders': None,
            'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None,
            'positions': None, 'trades': None, 'balance_raw': None, 'positions_raw': None}
     if not cfg.get('enabled', True):
@@ -220,6 +245,11 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
             out['open_symbols'], out['unrealized'] = parse_positions(raw_pos)
             out['positions'] = parse_positions_detail(raw_pos)
             out['positions_raw'] = raw_pos                        # только в памяти (сводка по счёту)
+
+    if cfg.get('watch_orders') and out['positions']:             # стоп-лосс виден только в открытых ордерах (GET, только в памяти)
+        raw_ord = part('orders', lambda: client.get('/openApi/swap/v2/trade/openOrders'))
+        if raw_ord is not None:
+            out['open_orders'] = parse_open_orders(raw_ord)
 
     def today_pnl():
         rows = client.get('/openApi/swap/v2/user/income', {'startTime': day0, 'endTime': now_ms, 'limit': 1000})
