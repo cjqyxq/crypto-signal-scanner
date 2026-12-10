@@ -1,0 +1,25 @@
+{
+  "source": "https://coinmarketcap.com/historical/20261108/",
+  "snapshot_date": "2026-11-08",
+  "known_after_ms": 1794268800000,
+  "max_age_days": 10,
+  "note": "Frozen PIT CMC historical snapshot. Historical code uses +2 days availability and 10 day max age. Stale after 2026-11-20T00:00Z; fail closed. Not a current CMC API.",
+  "ranks": {
+    "SOL": 7,
+    "TRX": 8,
+    "DOGE": 12,
+    "XRP": 5,
+    "ADA": 15,
+    "AVAX": 24,
+    "LINK": 14,
+    "DOT": 48,
+    "AAVE": 40,
+    "ARB": 55,
+    "OP": 113,
+    "SEI": 97,
+    "SUI": 25,
+    "INJ": 64,
+    "NEAR": 19,
+    "RUNE": 125
+  }
+}
