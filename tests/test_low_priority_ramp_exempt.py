@@ -43,7 +43,7 @@ class ExemptTests(tx.Base):
             (notes, rep), st = self.prep([r])
             sig = self.sig(notes)
             self.assertEqual(len(sig), 1, m)
-            self.assertIn('риск $0.80 (1.00%)', sig[0][1], m)
+            self.assertIn('риск с комиссией $0.80 (1.00%)', sig[0][1], m)
             self.assertAlmostEqual(st['public_signals']['sent']['x' + m]['risk_pct'], 1.0, places=3)
 
     def test_streak_bonus_capped_at_1pct_for_them(self):
@@ -52,20 +52,20 @@ class ExemptTests(tx.Base):
             (notes, rep), st = self.prep([r], sent=wins(3))
             sig = self.sig(notes)
             self.assertEqual(len(sig), 1, m)
-            self.assertIn('риск $0.80 (1.00%)', sig[0][1], m)                  # 1% × 1.5 = 1.5 → кап 1%
+            self.assertIn('риск с комиссией $0.80 (1.00%)', sig[0][1], m)                  # 1% × 1.5 = 1.5 → кап 1%
             self.assertNotIn('1.50%', sig[0][1])
 
     def test_other_models_ramp_unchanged_and_streak_still_boosts_them(self):
         r = tx.row(strategy=tx.SHORT1, symbol='DOGE', rid='o1')                 # без серии: 1% (разгон от 2%)
         (notes, _), st = self.prep([r])
-        self.assertIn('риск $0.80 (1.00%)', self.sig(notes)[0][1])
+        self.assertIn('риск с комиссией $0.80 (1.00%)', self.sig(notes)[0][1])
         (notes, _), st = self.prep([tx.row(strategy=tx.SHORT1, symbol='SOL', rid='o2')], sent=wins(3))
         self.assertIn('Серия 3✅ → риск 1.5%', self.sig(notes)[0][1])         # 1% × 1.5, кап 2.5% — как раньше
 
     def test_flag_off_restores_halving(self):
         off = dict(RAMP, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], exempt_low_priority_models=[]))
         (notes, _), st = self.prep([tx.row(strategy=VWAP, symbol='DOGE', rid='f1')], settings=off)
-        self.assertIn('риск $0.40 (0.50%)', self.sig(notes)[0][1])
+        self.assertIn('риск с комиссией $0.40 (0.50%)', self.sig(notes)[0][1])
 
     def test_daily_protection_can_still_reduce_them(self):
         sent = {f'x{i}': {'ts': NOW - H, 'strategy': tx.SHORT2, 'symbol': f'X{i}', 'status': 'closed', 'r': -1.0,
@@ -73,7 +73,7 @@ class ExemptTests(tx.Base):
         s2 = dict(RAMP, protection=dict(ps.DEFAULTS['protection'], disabled_until=None))
         (notes, rep), st = self.prep([tx.row(strategy=VWAP, symbol='NEW', rid='p1')], sent=sent, settings=s2)
         self.assertEqual(rep['protection_tier'], 'REDUCE')
-        self.assertIn('риск $0.40 (0.50%)', self.sig(notes)[0][1])            # 1% × 0.5
+        self.assertIn('риск с комиссией $0.40 (0.50%)', self.sig(notes)[0][1])            # 1% × 0.5
 
 
 if __name__ == '__main__':

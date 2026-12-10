@@ -408,7 +408,7 @@ class RampTests(Base):
     def test_ramp_signal_risk_and_stage_line(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(3), settings=self.RAMP)
         text = notes[0][1]
-        self.assertIn('риск $0.80 (1.00%)', text)
+        self.assertIn('риск с комиссией $0.80 (1.00%)', text)
         self.assertIn('вес 1% риска', text)
         self.assertIn('Этап: разгон 3/10, риск до 1%', text)
         self.assertEqual(rep['risk_stage']['name'], 'ramp')
@@ -421,7 +421,7 @@ class RampTests(Base):
     def test_full_stage_after_ten_closed(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(10), settings=self.RAMP)
         text = notes[0][1]
-        self.assertIn('риск $1.60 (2.00%)', text)
+        self.assertIn('риск с комиссией $1.60 (2.00%)', text)
         self.assertIn('Этап: полный риск', text)
         w = st['public_signals']['weights']['models']
         self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [2.0, 2.0, 1.5, 1.0, 1.0])
@@ -438,7 +438,7 @@ class RampTests(Base):
     def test_force_full_with_no_closed_trades(self):
         s = dict(self.RAMP, risk_ramp=dict(self.RAMP['risk_ramp'], force_stage='full'))
         (notes, rep), st = self.run_prepare([row()], state=self.state(0), settings=s)
-        self.assertIn('риск $1.60 (2.00%)', notes[0][1])
+        self.assertIn('риск с комиссией $1.60 (2.00%)', notes[0][1])
 
     def test_daily_loss_limit_is_6_7pct_in_both_stages(self):
         for n_closed, risk, losses, halted in ((3, 1.0, 7, True), (3, 1.0, 6, False), (12, 2.0, 4, True), (12, 2.0, 3, False)):

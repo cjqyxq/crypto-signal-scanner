@@ -365,7 +365,7 @@ class LeverageTests(unittest.TestCase):
                                 equity=200.0)
         self.assertIn('Плечо 10× (изолированная) · маржа $', txt)
         self.assertIn('ликвидация ≈ 109.5', txt)
-        self.assertIn('Баланс $200.00 → риск $4.00', txt)
+        self.assertIn('Баланс $200.00 → риск с комиссией $4.00', txt)
         self.assertIn('позиция $', txt)
         self.assertIn('маржа 10× $', txt)
         txt2 = ps.format_message(row(stop=109.0), sz(stop_pct=9.0, max_lev=10), 'DOWNTREND', dict(ps.DEFAULTS, deposit_usd=200.0))
