@@ -90,3 +90,6 @@
 - `account_report.py` (новый): сводка по счёту в Telegram; `bingx_account.snapshot` хранит в памяти `balance_raw`/`positions_raw`.
 - `.github/workflows/skan.yml`: вход `account_report`; шаги scan/save-state пропускаются при нём.
 - `public_signals.py`: `promotion_candidates`, `promotion_lines`, настройка `promotion`. Тесты: `tests/test_t46.py`.
+
+## PUMP_FADE_SHORT_15M_1H
+- `pump_fade.py` (новый): памп 2–8ч ≥15%, триггер слабости 15m/1h, скан широкой вселенной по тикеру; `scanner.py` — хук; `paper_journal.py` — сохранение аннотаций; `public_signals.py` — `pump_tags`, режимы выхода для модели. Тесты: `tests/test_pump_fade.py`.

@@ -16,7 +16,8 @@
     "OI_PRICE_EXPANSION_REAL_OI_LONG_1H",
     "NEWS_IMPULSE_15M",
     "LIQ_CONTINUATION_15M",
-    "LIQ_REVERSAL_15M"
+    "LIQ_REVERSAL_15M",
+    "PUMP_FADE_SHORT_15M_1H"
   ],
   "low_priority_models": {
     "ROLLING_VWAP_REV_SHORT_15M": 1.0,
@@ -248,6 +249,27 @@
       "ramp": 1.25
     },
     "no_adds_day_pct": 2.0
+  },
+  "pump_fade": {
+    "enabled": true,
+    "pump_min_pct": 15.0,
+    "pump_min_hours": 2,
+    "pump_max_hours": 8,
+    "min_quote_volume_usd": 300000,
+    "max_deep_checks": 70,
+    "workers": 4,
+    "pace_s": 0.05,
+    "time_budget_s": 45,
+    "wick_frac": 0.5,
+    "level_tol_pct": 1.0,
+    "vol_decline_ratio": 0.6,
+    "vol_recent_bars": 3,
+    "stop_buffer_pct": 0.3,
+    "min_stop_pct": 2.0,
+    "max_stop_pct": 20.0,
+    "atr_tag_pct": 4.0,
+    "new_listing_days": 60,
+    "age_recheck_hours": 24
   },
   "promotion": {
     "enabled": true,
