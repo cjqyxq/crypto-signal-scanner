@@ -24,6 +24,7 @@ from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
 import bingx_account  # PUBLIC: read-only аккаунт
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
+import deriv_data, deriv_models, momentum_ls  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
 from oi_research import CORE as OI_CORE, parse as oi_parse, record as oi_record, evaluate as oi_evaluate
@@ -453,6 +454,24 @@ def main():
     cvd_provider=cvd_flow.Provider(_pub_settings['cvd'])
     public_signals.CVD_PROVIDER=cvd_provider
     cvd_symbols=set(scan_symbols[:int(_pub_settings['cvd'].get('scan_symbols_max',12))])
+    # PUBLIC: публичные funding/OI (без ключей). Ошибки не должны ронять скан.
+    _dcfg=_pub_settings['deriv']; _now_ms=int(time.time()*1000); _t_deriv=time.time()
+    deriv_feed=deriv_data.Feed(http_json)
+    oi_syms=set(_dcfg['oi_symbols']) if _dcfg.get('enabled',True) else set()
+    try:
+        public_signals.FUNDING=deriv_feed.funding()
+        if oi_syms:
+            _n=deriv_data.sample_oi(state,list(_dcfg['oi_symbols']),_now_ms,http_json,time.sleep,
+                                    float(_dcfg.get('pace_s',1.0)),int(_dcfg.get('keep_hours',40)))
+            print(f'deriv: oi_samples={_n}/{len(oi_syms)} funding_symbols={len(public_signals.FUNDING or {})}')
+    except Exception as e:
+        print('deriv: unavailable ('+type(e).__name__+')')
+    try:
+        _ml=momentum_ls.update(state,http_json,deriv_feed,_now_ms,_pub_settings['momentum_ls'])
+        print(f"momentum_ls: {_ml.get('status')} equity={_ml.get('equity')}")
+    except Exception as e:
+        print('momentum_ls: error ('+type(e).__name__+')')
+    print(f'deriv+momentum seconds={time.time()-_t_deriv:.0f}')
     for sym in scan_symbols:
         fresh,diagnostics=research_probe_candidates(sym,marketdata)
         additional,extra_diagnostics=extra_probe_candidates(sym,marketdata,research_make_candidate)
@@ -467,6 +486,14 @@ def main():
         newlong_setups,newlong_diagnostics=new_long_candidates(sym,marketdata)
         fresh.extend(newlong_setups)
         diagnostics.update(newlong_diagnostics)
+        if sym in oi_syms:
+            try:
+                _oi_series=state.get('oi_series') or {}
+                _rs,_rd=deriv_models.real_oi(sym,marketdata,_oi_series,research_make_candidate,_dcfg)
+                _bs,_bd=deriv_models.breakout_oi(sym,marketdata,_oi_series,_dcfg)
+                fresh.extend(_rs+_bs); diagnostics.update(_rd); diagnostics.update(_bd)
+            except Exception as e:
+                diagnostics.update({n:'ERROR_'+type(e).__name__ for n in deriv_models.NAMES})
         if sym in cvd_symbols and cvd_flow.NAME in PUBLIC_ACTIVE:
             cvd_setups,cvd_diagnostics=cvd_flow.latest(sym,marketdata,cvd_provider)
             fresh.extend(cvd_setups)
@@ -1035,7 +1062,8 @@ def main():
     # watch digests, ...) is replaced by public_signals.prepare: allowlisted models only,
     # BTC-4H-regime and min-stop filters, position sizing and a daily loss guard.
     # PUBLIC: READ-ONLY аккаунт BingX (только подписанные GET по allowlist; данные только в памяти, в лог — лишь статус)
-    _acct=bingx_account.snapshot(public_signals.load_settings(ROOT)['account'],os.environ,int(time.time()*1000))
+    _pub_s2=public_signals.load_settings(ROOT)
+    _acct=bingx_account.snapshot(_pub_s2['account'],os.environ,int(time.time()*1000),report_days=public_signals.report_days_due(state,int(time.time()*1000),_pub_s2))
     public_signals.ACCOUNT=_acct
     print(bingx_account.status_line(_acct))
     notifications,public_signals_report=public_signals.prepare(

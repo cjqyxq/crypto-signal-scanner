@@ -17,7 +17,7 @@ H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
 KEY, SECRET = 'KEY_abcdef123456', 'SECRET_zyxwvu987654'
-S = dict(ps.DEFAULTS)                                  # force_stage=None: автоматический этап
+S = dict(ps.DEFAULTS, daily_report_telegram=False)             # force_stage=None: автоматический этап; суточный отчёт выкл. в тестах
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 
 
@@ -241,12 +241,15 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(st['public_signals']['stats']['days'][day]['blocked'], {'ACCOUNT_POSITION_OPEN': 1})
 
     def test_daily_limit_from_real_pnl(self):
-        a = acct(equity=190.0, pnl_today=-10.0)                     # −10 / (190+10) = −5% <= −4%
+        a = acct(equity=190.0, pnl_today=-15.0)                     # −15 / (190+15) = −7.3% <= −6.7%
         (notes, rep), st, root, log = self.prep([row()], a)
         self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')], [])
         self.assertTrue(rep['halted'])
         self.assertIn('DAILY_LOSS_LIMIT', [x['reason'] for x in rep['skips_this_run']])        # без числа процента
         self.assertTrue(any(n[0].startswith('PUBLIC_HALT') and 'BingX' in n[1] for n in notes))
+        (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-10.0))    # −5%: защита (≥3%), но не жёсткий лимит
+        self.assertFalse(rep['halted'])
+        self.assertIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])
         (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-5.0))     # −2.5% — можно
         self.assertFalse(rep['halted'])
 
