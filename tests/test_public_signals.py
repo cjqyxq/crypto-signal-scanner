@@ -196,5 +196,188 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual((s['deposit_usd'], s['risk_pct'], s['active_models']), (200.0, 1.0, ['A', 'B']))
 
 
+SHORT_A = 'OI_PRICE_EXPANSION_PROXY_SHORT_1H'
+SHORT_B = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
+LONG_C = 'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'
+
+
+def closed_entries(model, rs, now=NOW, prefix=None, symbol='ZZ'):
+    """Закрытые отслеживаемые сигналы модели: R-результаты rs, закрытые за последние сутки(ы)."""
+    out = {}
+    for i, r in enumerate(rs):
+        out[f'{prefix or model}:{i}'] = {'ts': now - 3 * ps.DAY_MS - (i + 3) * H, 'strategy': model, 'symbol': f'{symbol}{i}',
+                                         'risk_pct': 2.0, 'status': 'closed', 'r': r,
+                                         'closed_ms': now - 2 * ps.DAY_MS - (i + 2) * H}
+    return out
+
+
+class RollingStatsTests(unittest.TestCase):
+    W = ps.DEFAULTS['weighting']
+
+    def test_last_window_trades_used_when_enough(self):
+        res = [{'r': -1.0, 'closed_ms': NOW - 30 * ps.DAY_MS + i} for i in range(5)] + \
+              [{'r': 1.0, 'closed_ms': NOW - i * H} for i in range(20)]
+        st = ps.rolling_stats(res, NOW, self.W)
+        self.assertEqual((st['n'], st['total_r'], st['pf'], st['wr_pct']), (20, 20.0, 99.0, 100.0))
+
+    def test_fallback_days_when_fewer_than_window(self):
+        res = [{'r': -1.0, 'closed_ms': NOW - 20 * ps.DAY_MS}] + [{'r': 2.0, 'closed_ms': NOW - 2 * ps.DAY_MS},
+                                                                   {'r': -1.0, 'closed_ms': NOW - H}]
+        st = ps.rolling_stats(res, NOW, self.W)       # старше 14 дней не берётся
+        self.assertEqual((st['n'], st['total_r'], st['pf']), (2, 1.0, 2.0))
+        self.assertAlmostEqual(st['avg_r'], 0.5)
+
+    def test_empty(self):
+        st = ps.rolling_stats([], NOW, self.W)
+        self.assertEqual((st['n'], st['pf'], st['avg_r']), (0, None, None))
+
+
+class WeightTests(unittest.TestCase):
+    def results(self, **kw):
+        return {m: [{'r': r, 'closed_ms': NOW - i * H} for i, r in enumerate(rs)] for m, rs in kw.items()}
+
+    def weights(self, res, prev=None, s=S):
+        return ps.compute_weights([SHORT_A, SHORT_B, LONG_C], res, prev, NOW, s)
+
+    def test_defaults_before_ten_trades(self):
+        w = self.weights(self.results(**{SHORT_A: [1.0] * 9}))
+        self.assertEqual([w[m]['risk_pct'] for m in (SHORT_A, SHORT_B, LONG_C)], [2.0, 2.0, 1.5])
+        self.assertFalse(any(o['priority'] for o in w.values()))
+
+    def test_best_gets_priority_others_by_sign(self):
+        res = self.results(**{SHORT_A: [1.0, -0.5] * 6,          # avg +0.25
+                              SHORT_B: [2.0, -0.5] * 6,          # avg +0.75  -> best
+                              LONG_C: [-1.0, 0.5] * 6})          # avg -0.25
+        w = self.weights(res)
+        self.assertEqual((w[SHORT_B]['risk_pct'], w[SHORT_B]['priority']), (2.0, True))
+        self.assertEqual((w[SHORT_A]['risk_pct'], w[SHORT_A]['priority']), (1.5, False))
+        self.assertEqual((w[LONG_C]['risk_pct'], w[LONG_C]['priority']), (1.0, False))
+
+    def test_no_priority_if_best_avg_not_positive(self):
+        res = self.results(**{SHORT_A: [-1.0, 0.5] * 6, SHORT_B: [-1.0, 0.8] * 6})
+        w = self.weights(res)
+        self.assertFalse(any(o['priority'] for o in w.values()))
+        self.assertEqual((w[SHORT_A]['risk_pct'], w[SHORT_B]['risk_pct']), (1.0, 1.0))
+
+    def test_risk_never_above_cap(self):
+        res = self.results(**{SHORT_A: [1.0] * 12})
+        w = self.weights(res, s=dict(S, risk_pct=1.2))
+        self.assertLessEqual(max(o['risk_pct'] for o in w.values()), 1.2)
+
+    def test_pause_when_pf_below_threshold_and_n_enough(self):
+        res = self.results(**{SHORT_A: [-1.0] * 10 + [0.5] * 5})      # n=15, PF = 2.5/10 = 0.25
+        w = self.weights(res)
+        self.assertTrue(w[SHORT_A]['paused'])
+        self.assertEqual(w[SHORT_A]['risk_pct'], 0.0)
+        res14 = self.results(**{SHORT_A: [-1.0] * 10 + [0.5] * 4})     # n=14 — ещё рано
+        self.assertFalse(self.weights(res14)[SHORT_A]['paused'])
+
+    def test_unpause_hysteresis(self):
+        prev = {SHORT_A: {'paused': True}}
+        mid = self.results(**{SHORT_A: [1.0] * 4 + [-1.0] * 5})          # PF 0.8..1.0 -> остаётся на паузе
+        self.assertTrue(self.weights(mid, prev)[SHORT_A]['paused'])
+        ok = self.results(**{SHORT_A: [1.0] * 6 + [-1.0] * 5})           # PF 1.2 >= 1.0 -> снята
+        self.assertFalse(self.weights(ok, prev)[SHORT_A]['paused'])
+        self.assertTrue(self.weights(self.results(**{SHORT_A: [-1.0] * 3}), prev)[SHORT_A]['paused'])
+
+    def test_weighting_disabled_uses_flat_risk(self):
+        s = dict(S, weighting=dict(S['weighting'], enabled=False))
+        self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 1.0}}}, SHORT_A, s)['risk_pct'], 2.0)
+
+
+class WeightedPrepareTests(PrepareTests):
+    """Наследует хелпер run_prepare; собственные тесты ниже (унаследованные тесты тоже прогоняются повторно)."""
+
+    def state_with(self, **models):
+        sent = {}
+        for m, rs in models.items():
+            sent.update(closed_entries(m, rs, prefix=m))
+        return {'notified': {}, 'public_signals': {'sent': sent, 'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
+
+    def test_weights_recomputed_once_per_utc_day(self):
+        st = self.state_with(**{SHORT_A: [1.0] * 12})
+        (_, rep), st = self.run_prepare([], state=st)
+        w1 = st['public_signals']['weights']
+        self.assertEqual(w1['models'][SHORT_A]['n'], 12)
+        st['public_signals']['sent'].update(closed_entries(SHORT_A, [-1.0] * 12, prefix='new'))
+        (_, rep), st = self.run_prepare([], state=st)                 # те же сутки — без пересчёта
+        self.assertEqual(st['public_signals']['weights']['models'][SHORT_A]['n'], 12)
+        with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
+            ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, NOW + ps.DAY_MS, None, S)   # следующие сутки
+        self.assertNotEqual(st['public_signals']['weights']['day'], w1['day'])
+        self.assertEqual(st['public_signals']['weights']['models'][SHORT_A]['n'], 20)
+
+    def test_priority_marked_and_sized_by_weight(self):
+        st = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})   # B лучший
+        rows = [row(strategy=SHORT_A, symbol='AAA', rid='a'), row(strategy=SHORT_B, symbol='BBB', rid='b')]
+        (notes, rep), st = self.run_prepare(rows, state=st)
+        text = {k: v for k, v in notes if k.startswith('PUBLIC_SIGNAL')}
+        self.assertIn('⭐ приоритет', text['PUBLIC_SIGNAL:b'])
+        self.assertNotIn('⭐', text['PUBLIC_SIGNAL:a'])
+        self.assertIn('Риск $1.60 (2% от $80)', text['PUBLIC_SIGNAL:b'])
+        self.assertIn('Риск $1.20 (1.5% от $80)', text['PUBLIC_SIGNAL:a'])
+
+    def test_higher_weight_sent_first_and_preferred_when_room_for_one(self):
+        st = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})
+        rows = [row(strategy=SHORT_A, symbol='AAA', rid='a'), row(strategy=SHORT_B, symbol='BBB', rid='b')]
+        (notes, rep), st = self.run_prepare(rows, state=st)
+        self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], ['PUBLIC_SIGNAL:b', 'PUBLIC_SIGNAL:a'])
+        st2 = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})
+        (notes, rep), st2 = self.run_prepare(rows, state=st2, settings=dict(S, max_signals_per_day=1))
+        self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], ['PUBLIC_SIGNAL:b'])
+        self.assertTrue(any(x['reason'].startswith('MAX_SIGNALS') for x in rep['skips_this_run']))
+
+    def test_paused_model_not_sent_but_tracked_and_recovers(self):
+        st = self.state_with(**{SHORT_A: [-1.0] * 10 + [0.5] * 5})
+        (notes, rep), st = self.run_prepare([row(strategy=SHORT_A, rid='p1')], state=st)
+        self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], [])
+        self.assertIn('p1', st['public_signals']['virtual'])
+        self.assertTrue(rep['weights']['models'][SHORT_A]['paused'])
+        # виртуальный сигнал закрылся в плюс -> учитывается в результатах
+        closed = row(strategy=SHORT_A, rid='p1', status='closed')
+        closed.update(net_r=1.9, exit_ms=NOW - 1000)
+        (notes, rep), st = self.run_prepare([closed], state=st)
+        self.assertEqual(st['public_signals']['virtual']['p1']['r'], 1.9)
+        # много выигрышей -> на следующие сутки скользящий PF >= 1.0, пауза снимается
+        st['public_signals']['sent'] = closed_entries(SHORT_A, [1.5] * 15, prefix='rec')
+        with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
+            ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, NOW + ps.DAY_MS, None, S)
+        self.assertFalse(st['public_signals']['weights']['models'][SHORT_A]['paused'])
+
+    def test_daily_guard_uses_actual_risk_of_each_signal(self):
+        day0 = NOW // ps.DAY_MS * ps.DAY_MS
+        sent = {f'o{i}': {'ts': day0 + 1, 'strategy': SHORT_A, 'symbol': 'X', 'risk_pct': 1.0, 'status': 'closed',
+                          'r': -1.1, 'closed_ms': day0 + H} for i in range(4)}     # -4.4R * 1% = -4.4% > -6%
+        st = {'notified': {}, 'public_signals': {'sent': sent, 'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
+        (notes, rep), st = self.run_prepare([row(rid='n')], state=st, settings=dict(S, max_signals_per_day=10))
+        self.assertFalse(rep['halted'])
+        self.assertAlmostEqual(rep['day_result_pct_of_deposit'], -4.4, places=1)
+
+    def test_weekly_summary_monday_once(self):
+        monday = NOW + 3 * ps.DAY_MS                    # NOW — пятница
+        st = self.state_with(**{SHORT_A: [1.0] * 11})
+        with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
+            notes, rep = ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, monday, None, S)
+        weekly = [(k, v) for k, v in notes if k.startswith('PUBLIC_WEEKLY:')]
+        self.assertEqual(len(weekly), 1)
+        for part in (SHORT_A, 'n=11', 'WR 100%', '+11.0R', 'PF 99.00', 'риск', 'приоритет'):
+            self.assertIn(part, weekly[0][1])
+        st['notified'][weekly[0][0]] = monday
+        with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
+            notes2, _ = ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, monday + H, None, S)
+        self.assertEqual([k for k, _ in notes2 if k.startswith('PUBLIC_WEEKLY:')], [])
+        with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
+            notes3, _ = ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, monday + ps.DAY_MS, None, S)
+        self.assertEqual([k for k, _ in notes3 if k.startswith('PUBLIC_WEEKLY:')], [])   # вторник
+
+    def test_invalid_trades_are_dropped_from_tracking(self):
+        st = {'notified': {}, 'public_signals': {'sent': {'z': {'ts': NOW - H, 'strategy': SHORT_A, 'symbol': 'Q',
+                                                               'risk_pct': 2.0}}, 'virtual': {}, 'skip_log': [],
+                                                 'seen_skips': {}}}
+        inv = row(rid='z', status='invalid')
+        (notes, rep), st = self.run_prepare([inv], state=st)
+        self.assertNotIn('z', st['public_signals']['sent'])
+
+
 if __name__ == '__main__':
     unittest.main()
