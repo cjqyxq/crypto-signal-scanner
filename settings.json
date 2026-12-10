@@ -144,7 +144,8 @@
     "enabled": true,
     "reduce_at_pct": 2.0,
     "reduce_factor": 0.5,
-    "stop_at_pct": 3.0
+    "stop_at_pct": 3.0,
+    "disabled_until": "2026-12-11T00:00:00Z"
   },
   "daily_report_telegram": true,
   "report_every_days": 1,

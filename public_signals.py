@@ -72,7 +72,10 @@ DEFAULTS = {
                     'start_equity': 100.0, 'pace_s': 0.15, 'curve_keep_days': 120},
     # защита внутри суток (UTC): PnL суток <= -reduce_at_pct -> риск остальных сигналов x reduce_factor;
     # <= -stop_at_pct -> новые сигналы до следующих суток; жёсткий предел daily_loss_limit_pct остаётся запасным
-    'protection': {'enabled': True, 'reduce_at_pct': 2.0, 'reduce_factor': 0.5, 'stop_at_pct': 3.0},
+    'protection': {'enabled': True, 'reduce_at_pct': 2.0, 'reduce_factor': 0.5, 'stop_at_pct': 3.0,
+                   # временное отключение ВСЕХ стопов по дневному убытку (−2% ×0.5, −3% пауза, жёсткий −6.7%) до указанного момента UTC;
+                   # после него защита включается сама. null/'' — без отключения.
+                   'disabled_until': '2026-12-11T00:00:00Z'},
     'daily_report_telegram': True,       # одна короткая сводка в первом запуске после 00:00 UTC (только Telegram)
     'report_every_days': 1,              # 1 = каждые сутки, 2 = раз в двое суток
     'stats_keep_days': 90,
@@ -693,6 +696,17 @@ def _prune(book, now, keep_days=45, keep_closed_per_model=60):
             del book[sid]
 
 
+def protection_disabled(prot, now_ms):
+    """True, пока now < protection.disabled_until (ISO, UTC). Ошибка разбора — защита остаётся включённой."""
+    until = (prot or {}).get('disabled_until')
+    if not until:
+        return False
+    try:
+        return now_ms < datetime.fromisoformat(str(until).replace('Z', '+00:00')).timestamp() * 1000
+    except ValueError:
+        return False
+
+
 def _utc_key(ms):
     return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime('%Y-%m-%d')
 
@@ -875,7 +889,10 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     halted = day_pct <= -float(s['daily_loss_limit_pct'])
     prot = s['protection']
     tier = None
-    if prot.get('enabled', True):
+    protection_off = protection_disabled(prot, now)
+    if protection_off:
+        halted = False                                # временный override: никаких стопов по дневному убытку
+    elif prot.get('enabled', True):
         if day_pct <= -float(prot['stop_at_pct']):
             tier = 'STOP'
         elif day_pct <= -float(prot['reduce_at_pct']):

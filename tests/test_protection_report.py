@@ -90,6 +90,50 @@ class ProtectionTests(tx.Base):
         self.assertNotIn('2.44', blob)
         self.assertNotIn('-25.0', blob)
 
+class TemporaryOverrideTests(tx.Base):
+    """protection.disabled_until: до указанного момента UTC все стопы по дневному убытку отключены, затем сами включаются."""
+    def until(self, delta_ms):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp((NOW + delta_ms) / 1000, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    def go(self, sent, until):
+        s = dict(S, protection=dict(S['protection'], disabled_until=until), max_signals_per_day=20)
+        return self.run_prepare([tx.row(symbol='NEW')], state=state_with(sent), settings=s)
+
+    def test_all_loss_stops_disabled_before_deadline(self):
+        for n, r in ((1, -1.0), (3, -0.5), (4, -0.9), (6, -0.9)):            # −2%, −3%, −7.2%, −10.8% при риске 2%
+            (notes, rep), st = self.go(closed_sent(n, r, 2.0), self.until(H))
+            self.assertEqual(len(self.sig(notes)), 1, n)
+            self.assertFalse(rep['halted'])
+            self.assertIsNone(rep['protection_tier'])
+            self.assertNotIn('Защита', self.sig(notes)[0][1])
+            self.assertEqual([k for k, _ in notes if k.startswith(('PUBLIC_HALT', 'PUBLIC_PROTECT'))], [])
+            risk = [v['risk_pct'] for k, v in st['public_signals']['sent'].items() if k.startswith('NEW')][0]
+            (n0, _), st0 = self.go({}, self.until(H))
+            risk0 = [v['risk_pct'] for k, v in st0['public_signals']['sent'].items() if k.startswith('NEW')][0]
+            self.assertAlmostEqual(risk, risk0)                              # риск не режется
+
+    def test_reenabled_automatically_after_deadline(self):
+        (notes, rep), _ = self.go(closed_sent(3, -0.5, 2.0), self.until(-1000))       # срок прошёл, −3% -> пауза
+        self.assertEqual(self.sig(notes), [])
+        self.assertEqual(rep['protection_tier'], 'STOP')
+        (notes, rep), _ = self.go(closed_sent(4, -0.9, 2.0), self.until(0))           # ровно в момент окончания — снова включено
+        self.assertTrue(rep['halted'])
+
+    def test_other_limits_unchanged_during_override(self):
+        s = dict(S, protection=dict(S['protection'], disabled_until=self.until(H)), max_signals_per_day=2)
+        rows = [tx.row(symbol='A1'), tx.row(symbol='A2')]
+        (notes, rep), _ = self.run_prepare(rows, state=state_with(closed_sent(1, -2.0, 2.0)), settings=s)   # −4% и 1 сигнал уже сегодня
+        self.assertEqual(len(self.sig(notes)), 1)                                    # лимит числа сигналов остаётся
+
+    def test_bad_value_keeps_protection_and_default_deadline(self):
+        for bad in ('garbage', None, ''):
+            (notes, rep), _ = self.go(closed_sent(3, -0.5, 2.0), bad)
+            self.assertEqual(rep['protection_tier'], 'STOP', bad)
+        self.assertEqual(ps.load_settings('/nonexistent')['protection']['disabled_until'], '2026-12-11T00:00:00Z')
+        self.assertTrue(ps.protection_disabled({'disabled_until': '2026-12-11T00:00:00Z'}, 1_796_900_000_000))
+        self.assertFalse(ps.protection_disabled({'disabled_until': '2026-12-11T00:00:00Z'}, 1_796_947_200_000))
+
 
 class DailyReportTests(tx.Base):
     def yesterday_state(self):
