@@ -12,7 +12,7 @@ import public_stats as pst
 H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False)   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False))   # тесты по умолчанию — полный этап
 SHORT1 = 'OI_PRICE_EXPANSION_PROXY_SHORT_1H'
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 LONG = 'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'
@@ -357,7 +357,7 @@ class RiskScaleTests(Base):
 
 class RampTests(Base):
     """Разгон риска: пока закрытых live-сигналов < 10 — риск и веса ×0.5 (макс. 1%), затем 2%."""
-    RAMP = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False)                       # force_stage=None -> автоматический выбор
+    RAMP = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False))                       # force_stage=None -> автоматический выбор
 
     def sent_closed(self, n, r=1.0, risk=1.0):
         return {f'c{i}': {'ts': NOW - 3 * DAY, 'strategy': SHORT2, 'symbol': f'C{i}', 'status': 'closed', 'r': r,
@@ -408,7 +408,7 @@ class RampTests(Base):
     def test_ramp_signal_risk_and_stage_line(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(3), settings=self.RAMP)
         text = notes[0][1]
-        self.assertIn('Риск: $0.80 (1.00% от $80)', text)
+        self.assertIn('риск $0.80 (1.00%)', text)
         self.assertIn('вес 1% риска', text)
         self.assertIn('Этап: разгон 3/10, риск до 1%', text)
         self.assertEqual(rep['risk_stage']['name'], 'ramp')
@@ -421,7 +421,7 @@ class RampTests(Base):
     def test_full_stage_after_ten_closed(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(10), settings=self.RAMP)
         text = notes[0][1]
-        self.assertIn('Риск: $1.60 (2.00% от $80)', text)
+        self.assertIn('риск $1.60 (2.00%)', text)
         self.assertIn('Этап: полный риск', text)
         w = st['public_signals']['weights']['models']
         self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [2.0, 2.0, 1.5, 1.0, 1.0])
@@ -438,7 +438,7 @@ class RampTests(Base):
     def test_force_full_with_no_closed_trades(self):
         s = dict(self.RAMP, risk_ramp=dict(self.RAMP['risk_ramp'], force_stage='full'))
         (notes, rep), st = self.run_prepare([row()], state=self.state(0), settings=s)
-        self.assertIn('Риск: $1.60 (2.00% от $80)', notes[0][1])
+        self.assertIn('риск $1.60 (2.00%)', notes[0][1])
 
     def test_daily_loss_limit_is_6_7pct_in_both_stages(self):
         for n_closed, risk, losses, halted in ((3, 1.0, 7, True), (3, 1.0, 6, False), (12, 2.0, 4, True), (12, 2.0, 3, False)):

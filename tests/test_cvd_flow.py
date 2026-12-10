@@ -10,7 +10,7 @@ import public_signals as ps
 H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False)   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False))   # тесты по умолчанию — полный этап
 CFG = S['cvd']
 T0 = NOW - 100 * H
 

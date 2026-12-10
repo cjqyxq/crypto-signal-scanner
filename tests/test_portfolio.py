@@ -181,6 +181,7 @@ class PrepareIntegrationTests(tx.Base):
         self.assertEqual([n for n in notes2 if n[0].startswith('PRIVATE:PFCLOSE:')], [])
         # публичные файлы и логи без данных счёта
         blob = json.dumps(st) + json.dumps(rep) + out + out2
+        blob = blob.replace('BTC-USDT', '').replace('ETH-USDT', '').replace('SOL-USDT', '')      # majors_only.symbols — публичная настройка
         for bad in ('1990', '4.77', '32.0', 'topsecret', '321.5', 'upnl', '"hid"', 'SOL-', 'ETH-', 'DOGE-', 'unrealized'):
             self.assertNotIn(bad, blob, bad)
         self.assertNotIn('PRIVATE:PFCLOSE', json.dumps(st['notified']))

@@ -211,7 +211,7 @@ class DashboardAndTransitionTests(tx.Base):
         self.assertEqual(first, '✅ Торговля разрешена')
         for part in ('Макс. риск 1%', 'Этап: разгон 0/10', 'Только A: вкл', 'Live-моделей: 5'):
             self.assertIn(part, second)
-        text, *_ = self.report({}, dict(self.S_ON, only_a_signals=False))
+        text, *_ = self.report({}, dict(self.S_ON, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False)))
         self.assertIn('Только A: выкл', text.splitlines()[1])
 
     def test_header_full_stage_and_reduce_and_pause(self):
