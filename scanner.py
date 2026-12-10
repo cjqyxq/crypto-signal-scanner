@@ -23,6 +23,7 @@ from smc_probes import latest as smc_probe_candidates, NAMES as SMC_NAMES, VERSI
 from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
 import bingx_account  # PUBLIC: read-only аккаунт
+import http_retry
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
 import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
@@ -92,11 +93,18 @@ FRAMES = {'15m': 900000, '30m': 1800000, '1h': 3600000, '4h': 14400000}
 HEADERS = {'User-Agent': 'WealthScanner/0.1 public-market-data'}
 
 
-def http_json(url, params=None, post=None):
+def _http_json_once(url, params=None, post=None):
     if params: url += '?' + urllib.parse.urlencode(params)
     data = None if post is None else json.dumps(post).encode()
     req = urllib.request.Request(url, data=data, headers={**HEADERS, **({'Content-Type':'application/json'} if post else {})})
     return request_json(req)
+
+
+def http_json(url, params=None, post=None):
+    # BingX GET: повтор при лимите 100410 (1/2/4 с + джиттер, общий бюджет сна на запуск); POST и другие хосты — без повторов лимита
+    if post is None and url.startswith('https://open-api.bingx.com/'):
+        return http_retry.call_with_retry(lambda: _http_json_once(url, params, post))
+    return _http_json_once(url, params, post)
 
 
 def normalize_row(x, provider):
@@ -114,19 +122,15 @@ def normalize_row(x, provider):
 
 
 def fetch_bingx(symbol, frame):
-    # Short pacing plus a bounded retry for BingX 100410 ("please try later").
+    # Короткий пейсинг; повтор при BingX 100410 («попробуйте позже») делает http_json (http_retry, 1/2/4 с + джиттер).
     # Never represent fallback candles as native BingX.
-    for attempt in range(3):
-        KLINE_PACER.wait()
-        doc = http_json('https://open-api.bingx.com/openApi/swap/v3/quote/klines',
-                        {'symbol':f'{symbol}-USDT','interval':frame,'limit':500})
-        code=str(doc.get('code',0))
-        if code in ('0','00000'):
-            return [normalize_row(x,'BingX') for x in doc.get('data',[])]
-        if code!='100410' or attempt==2:
-            raise ValueError(f'BingX API code={code}: {doc.get("msg")}')
-        time.sleep(1.0*(attempt+1))
-    raise ValueError('BingX exhausted retries')
+    KLINE_PACER.wait()
+    doc = http_json('https://open-api.bingx.com/openApi/swap/v3/quote/klines',
+                    {'symbol':f'{symbol}-USDT','interval':frame,'limit':500})
+    code=str(doc.get('code',0))
+    if code in ('0','00000'):
+        return [normalize_row(x,'BingX') for x in doc.get('data',[])]
+    raise ValueError(f'BingX API code={code}: {doc.get("msg")}')
 
 
 def fetch_bitget(symbol, frame):
@@ -553,6 +557,7 @@ def main():
         print(f"vwap_range: status={_vwi.get('status')} universe={_vwi.get('universe')} checked={_vwi.get('checked')} candidates={_vwi.get('candidates')} seconds={_vwi.get('seconds')} by_status={_vwi.get('by_status')} errors={_vwi.get('errors')}")
     except Exception as e:
         print('vwap_range: error ('+type(e).__name__+')')
+    print(http_retry.STATS.line())
     # Evaluate previously sampled OI at the last completed hourly close.
     # Today's API response must NEVER be retroactively applied to older bars.
     oi_info={'status':'POINT_IN_TIME_PAPER_RESEARCH','sampled':0,'errors':[],
