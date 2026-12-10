@@ -1,8 +1,8 @@
 """MOMENTUM_LS_PORTFOLIO — бумажный лонг/шорт-портфель кросс-секционного моментума (только paper, в Telegram не шлётся,
 слоты/бюджет live-сигналов не использует).
 
-Каждые rebalance_days суток (в 00:00 UTC-границе, первая проверка после неё) берётся ликвидная вселенная (топ-N USDT-перпетуалов BingX
-по 24h quote volume, не ниже min_quote_volume_usd; TradFi/стейблы исключены), считается score = среднее доходностей за
+Каждые rebalance_days суток (в 00:00 UTC-границе, первая проверка после неё) берётся широкая вселенная (ВСЕ USDT-перпетуалы BingX
+с 24h quote volume не ниже низкого порога min_quote_volume_usd, без отсечения «топ-N»; TradFi/стейблы исключены), считается score = среднее доходностей за
 14/28/56 дней (дневные закрытые свечи, последний skip_days пропускается), long топ-5, short низ-5, равные веса.
 Учитываются комиссии 0.05% с каждой стороны сделки и funding (если публичный funding доступен).
 В state хранятся только рыночные данные (цены входа, виртуальный капитал); данных счёта нет.
@@ -97,7 +97,7 @@ def update(state, fetch, feed, now_ms, cfg, sleep=time.sleep):
         if status['status'] == 'REBALANCED':
             ml['bucket'] = bucket
             ml.pop('retry_after_ms', None)
-        else:
+        elif status['status'] != 'REBALANCE_PARTIAL':
             ml['retry_after_ms'] = now_ms + HOUR
     eq = equity(ml, tickers)
     ml['curve'][time.strftime('%Y-%m-%d', time.gmtime(now_ms / 1000))] = round(eq, 4)
@@ -108,30 +108,54 @@ def update(state, fetch, feed, now_ms, cfg, sleep=time.sleep):
     return status
 
 
+def _score_one(s, fetch, today0, lbs, skip, limit, pace):
+    time.sleep(pace)
+    doc = fetch(KLINE_URL, {'symbol': s + '-USDT', 'interval': '1d', 'limit': limit})
+    return score(parse_daily(doc, today0), lbs, skip)
+
+
 def rebalance(ml, tickers, fetch, now_ms, cfg, sleep=time.sleep):
+    """Широкая вселенная: все перпетуалы выше низкого порога 24h-объёма. Дневные свечи грузятся пулом потоков, прогресс
+    кэшируется в ml['pending'] (публичные цены) — если не уложились в time_budget_s, следующий запуск продолжает с места остановки."""
+    from concurrent.futures import ThreadPoolExecutor
     today0 = now_ms // DAY * DAY
     lbs = tuple(int(x) for x in cfg.get('lookbacks_days', (14, 28, 56)))
     skip = int(cfg.get('skip_days', 1))
-    syms = universe(tickers, int(cfg.get('universe_size', 45)), float(cfg.get('min_quote_volume_usd', 5_000_000)))
-    scores, fails = {}, 0
-    t0 = time.time()
-    budget = float(cfg.get('time_budget_s', 150))
-    for i, s in enumerate(syms):
+    syms = universe(tickers, int(cfg.get('universe_size', 600)), float(cfg.get('min_quote_volume_usd', 1_000_000)))
+    pend = ml.get('pending') or {}
+    if pend.get('today0') != today0:
+        pend = {'today0': today0, 'scores': {}, 'tried': []}
+    scores, tried = dict(pend['scores']), set(pend['tried'])
+    todo = [s for s in syms if s not in tried]
+    limit = max(lbs) + skip + 8
+    pace = float(cfg.get('pace_s', 0.1))
+    t0, budget = time.time(), float(cfg.get('time_budget_s', 150))
+    fails, cut = 0, False
+    workers = max(int(cfg.get('workers', 4)), 1)
+    for i in range(0, len(todo), workers * 4):
         if time.time() - t0 > budget:
+            cut = True
             break
-        if i:
-            sleep(float(cfg.get('pace_s', 0.15)))
-        try:
-            doc = fetch(KLINE_URL, {'symbol': s + '-USDT', 'interval': '1d', 'limit': max(lbs) + skip + 8})
-            sc = score(parse_daily(doc, today0), lbs, skip)
-        except Exception:
-            fails += 1
-            continue
-        if sc is not None:
-            scores[s] = sc
+        chunk = todo[i:i + workers * 4]
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [(s, ex.submit(_score_one, s, fetch, today0, lbs, skip, limit, pace)) for s in chunk]
+            for s, f in futs:
+                tried.add(s)
+                try:
+                    sc = f.result()
+                except Exception:
+                    fails += 1
+                    continue
+                if sc is not None:
+                    scores[s] = sc
+    ml['pending'] = {'today0': today0, 'scores': {k: round(v, 6) for k, v in scores.items()}, 'tried': sorted(tried)}
+    if cut:
+        return {'status': 'REBALANCE_PARTIAL', 'universe': len(syms), 'scored': len(scores), 'failed': fails}
+    scores = {k: v for k, v in scores.items() if k in set(syms)}
     n_long, n_short = int(cfg.get('n_long', 5)), int(cfg.get('n_short', 5))
     longs, shorts = select(scores, n_long, n_short)
-    if not longs or len(scores) < max(int(len(syms) * 0.7), n_long + n_short):
+    if not longs or len(scores) < max(int(len(syms) * 0.5), n_long + n_short):
+        ml.pop('pending', None)
         return {'status': 'REBALANCE_SKIPPED_DATA', 'universe': len(syms), 'scored': len(scores), 'failed': fails}
     fee = float(cfg.get('fee_pct', 0.05)) / 100
     # закрыть старые позиции: реализуем PnL и комиссию закрытия
@@ -148,6 +172,8 @@ def rebalance(ml, tickers, fetch, now_ms, cfg, sleep=time.sleep):
     ml['fees_paid'] += open_fee
     ml['rebalances'] += 1
     ml['last_rebalance_ms'] = now_ms
+    ml['universe_n'] = len(scores)
+    ml.pop('pending', None)
     ml['longs'], ml['shorts'] = longs, shorts          # публичные тикеры из рыночного рейтинга (не позиции пользователя)
     return {'status': 'REBALANCED', 'universe': len(syms), 'scored': len(scores), 'failed': fails}
 
@@ -160,7 +186,7 @@ def summary(state, cfg=None):
     eq = ml.get('last_equity', ml['equity'])
     return {'equity': eq, 'return_pct': round((eq / start - 1) * 100, 2), 'rebalances': ml['rebalances'],
             'fees_paid': round(ml['fees_paid'], 3), 'funding_net': round(ml.get('funding_net', 0.0), 3),
-            'longs': ml.get('longs', []), 'shorts': ml.get('shorts', []),
+            'longs': ml.get('longs', []), 'shorts': ml.get('shorts', []), 'universe': ml.get('universe_n'),
             'since': time.strftime('%Y-%m-%d', time.gmtime(ml.get('started_ms', 0) / 1000)),
             'last_rebalance': time.strftime('%Y-%m-%d', time.gmtime(ml.get('last_rebalance_ms', 0) / 1000))
             if ml.get('last_rebalance_ms') else None}

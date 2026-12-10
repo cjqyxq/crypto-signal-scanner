@@ -15,6 +15,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+import portfolio
+
 BASE = 'https://open-api.bingx.com'
 ALLOWED_PATHS = frozenset({
     '/openApi/swap/v2/user/balance',            # баланс/эквити USDT-M
@@ -137,6 +139,23 @@ def parse_positions(data):
     return syms, unreal
 
 
+def parse_positions_detail(data):
+    """Открытые позиции для раздела «Портфель» (только в память): [{'sym','side','entry','qty','notional','upnl'}]."""
+    rows = data if isinstance(data, list) else (data or {}).get('positions', []) if isinstance(data, dict) else []
+    out = []
+    for p in rows:
+        amt = _f(p.get('positionAmt'))
+        if abs(amt) <= 0:
+            continue
+        ps = str(p.get('positionSide') or '').upper()
+        side = ps if ps in ('LONG', 'SHORT') else ('LONG' if amt > 0 else 'SHORT')
+        entry = _f(p.get('avgPrice') if p.get('avgPrice') is not None else p.get('entryPrice'))
+        notional = abs(_f(p.get('positionValue'))) or abs(amt) * (entry or _f(p.get('markPrice')))
+        out.append({'sym': portfolio.base_symbol(p.get('symbol')), 'side': side, 'entry': entry, 'qty': abs(amt),
+                    'notional': notional, 'upnl': _f(p.get('unrealizedProfit'))})
+    return out
+
+
 def parse_fills(data):
     rows = data.get('fill_orders') or data.get('fills') or [] if isinstance(data, dict) else (data or [])
     return rows if isinstance(rows, list) else []
@@ -164,7 +183,8 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
     {'ok': bool, 'reason': str|None, 'parts': {'balance','positions','pnl','history'} -> 'ok'|код,
      'equity','open_symbols','pnl_today','closed_trades'}"""
     out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None,
-           'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None}
+           'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None,
+           'positions': None, 'trades': None}
     if not cfg.get('enabled', True):
         out['reason'] = 'disabled'
         return out
@@ -193,9 +213,10 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
         if out['parts'].get('balance') == 'ok' and out['equity'] is None:
             out['parts']['balance'] = 'no_equity'
     if cfg.get('use_positions_filter', True) or cfg.get('use_daily_pnl', True):
-        pos = part('positions', lambda: parse_positions(client.get('/openApi/swap/v2/user/positions')))
-        if pos:
-            out['open_symbols'], out['unrealized'] = pos
+        raw_pos = part('positions', lambda: client.get('/openApi/swap/v2/user/positions'))
+        if raw_pos is not None:
+            out['open_symbols'], out['unrealized'] = parse_positions(raw_pos)
+            out['positions'] = parse_positions_detail(raw_pos)
 
     def today_pnl():
         rows = client.get('/openApi/swap/v2/user/income', {'startTime': day0, 'endTime': now_ms, 'limit': 1000})
@@ -206,14 +227,23 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
         if realized is not None and out['unrealized'] is not None:
             out['pnl_today'] = realized + out['unrealized']
 
+    all_fills = []
+
     def history():
         since = max(parse_date_ms(cfg.get('count_trades_since', '')), now_ms - 85 * DAY_MS)
-        total, t = set(), since
+        # окно для портфеля шире «с даты старта»: минимум portfolio_lookback_days (чтобы видеть вход открытых позиций)
+        start = max(now_ms - 85 * DAY_MS, min(since, now_ms - int(cfg.get('portfolio_lookback_days', 7)) * DAY_MS))
+        total, t, seen_ids = set(), start, set()
         while t < now_ms:
             end = min(t + 7 * DAY_MS - 1, now_ms)
             fills = parse_fills(client.get('/openApi/swap/v2/trade/allFillOrders',
                                            {'tradingUnit': 'COIN', 'startTs': t, 'endTs': end}))
             for x in fills:
+                fid = str(x.get('tradeId') or '') + '/' + str(x.get('orderId') or '') + '/' + str(x.get('time'))
+                if fid in seen_ids:
+                    continue
+                seen_ids.add(fid)
+                all_fills.append(x)
                 if _f(x.get('realizedPnl')) != 0 and int(_f(x.get('time'), 0)) >= since:
                     total.add(str(x.get('orderId') or x.get('tradeId')))
             t = end + 1
@@ -221,6 +251,20 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
                 sleep(0.25)
         return len(total)
     out['closed_trades'] = part('history', history)
+    if out['parts'].get('history') == 'ok':
+        try:
+            trs = portfolio.build_trades(all_fills)
+            secret = (env.get('BINGX_SECRET_KEY') or '').strip() or 'no-secret'
+            for tr in trs:
+                if tr['closed']:
+                    tr['hid'] = portfolio.trade_hid(secret, tr)
+            out['trades'] = trs
+            since_ms = parse_date_ms(cfg.get('count_trades_since', ''))
+            n_closed = sum(1 for tr in trs if tr['closed'] and (tr['exit_t'] or 0) >= since_ms)
+            if n_closed or not out['closed_trades']:
+                out['closed_trades'] = n_closed          # число реальных закрытых сделок (а не ордеров) для разгона риска
+        except Exception:
+            out['trades'] = None
 
     def income_sum(lo, hi):
         total, t = 0.0, lo

@@ -1075,7 +1075,8 @@ def main():
             continue
         try:
             if telegram(msg):
-                state['notified'][key]=now_ms; notified+=1
+                if not key.startswith('PRIVATE:'): state['notified'][key]=now_ms
+                notified+=1
                 if key.startswith('WATCH_DIGEST:'):
                     digest_report['delivered_symbols']=crash_digest_delivered(
                         state,int(time.time()*1000))
