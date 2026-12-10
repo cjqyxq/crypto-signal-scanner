@@ -1,18 +1,17 @@
 {
-  "_comment": "Настройки публичной версии. Любое значение можно переопределить переменной окружения (см. public_signals.py). Только PAPER: ордера сканер не ставит.",
+  "_comment": "Настройки публичной версии (полу-live: сигналы торговые, но бот ордера не ставит). Любое значение можно переопределить переменной окружения (см. public_signals.py).",
   "active_models": [
     "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
     "MTF_LAB_WEEKLY_FLIP_SHORT_1H",
     "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H"
   ],
   "deposit_usd": 80,
-  "risk_pct": 2,
+  "risk_pct": 1.0,
   "cost_pct": 0.2,
   "leverages_shown": [
-    5,
-    10
+    5
   ],
-  "max_leverage": 10,
+  "max_leverage": 5,
   "min_stop_pct": 2.0,
   "block_btc_4h_regimes_short": [
     "TRANSITION",
@@ -23,23 +22,24 @@
     "UNKNOWN",
     "DOWNTREND"
   ],
-  "daily_loss_limit_pct": 6,
-  "max_signals_per_day": 6,
+  "daily_loss_limit_pct": 3.0,
+  "max_signals_per_day": 4,
   "weighting": {
     "enabled": true,
     "window_trades": 20,
     "fallback_days": 14,
     "min_trades": 10,
-    "priority_risk_pct": 2.0,
-    "positive_risk_pct": 1.5,
-    "nonpositive_risk_pct": 1.0,
+    "priority_risk_pct": 1.0,
+    "positive_risk_pct": 0.75,
+    "nonpositive_risk_pct": 0.5,
     "pause_min_trades": 15,
     "pause_pf": 0.8,
     "unpause_pf": 1.0,
     "default_risk_pct": {
-      "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H": 1.5
+      "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H": 0.75
     },
-    "default_risk_pct_other": 2.0,
+    "default_risk_pct_other": 1.0,
     "weekly_summary": true
-  }
+  },
+  "min_capped_risk_fraction": 0.5
 }

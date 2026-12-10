@@ -30,20 +30,30 @@ class SizingTests(unittest.TestCase):
     def test_basic_sizing_matches_formula(self):
         z = ps.size_position(100.0, 103.0, 'SHORT', S, None)
         self.assertIsNone(z['skip'])
-        self.assertAlmostEqual(z['risk_usd'], 1.6)
-        self.assertAlmostEqual(z['notional'], 1.6 / (0.03 + 0.002), places=1)
+        self.assertAlmostEqual(z['risk_usd'], 0.8)             # 1% от $80
+        self.assertAlmostEqual(z['notional'], 0.8 / (0.03 + 0.002), places=1)
         self.assertAlmostEqual(z['margins'][5], z['notional'] / 5, places=1)
-        self.assertAlmostEqual(z['margins'][10], z['notional'] / 10, places=1)
+        self.assertEqual(list(z['margins']), [5])              # показывается только плечо 5x
+        self.assertFalse(z['capped'])
 
     def test_over_max_leverage_is_skipped(self):
         z = ps.size_position(100.0, 100.5, 'SHORT', dict(S, risk_pct=10), None)   # риск 10% и узкий стоп -> ~14x
         self.assertEqual(z['skip'], 'NEEDS_OVER_MAX_LEVERAGE')
 
-    def test_leverage_warning_when_margin_exceeds_deposit(self):
-        z = ps.size_position(100.0, 101.0, 'SHORT', dict(S, risk_pct=10), None)   # ~8.3x нужно
+    def test_position_capped_at_deposit_times_5(self):
+        z = ps.size_position(100.0, 102.0, 'SHORT', dict(S, risk_pct=12), None)   # по плану ~5.5x -> режем до 5x
         self.assertIsNone(z['skip'])
-        self.assertIn(5, z['warn_leverage'])
-        self.assertNotIn(10, z['warn_leverage'])
+        self.assertTrue(z['capped'])
+        self.assertAlmostEqual(z['notional'], 80 * 5, places=1)
+        self.assertAlmostEqual(z['margins'][5], 80.0, places=1)
+        self.assertLess(z['real_risk_usd'], z['risk_usd'])
+        self.assertAlmostEqual(z['real_risk_usd'], 400 * 0.022, places=2)
+        self.assertEqual(z['warn_leverage'], [])
+
+    def test_never_above_5x_even_when_not_capped(self):
+        for stop in (102.0, 103.0, 110.0):
+            z = ps.size_position(100.0, stop, 'SHORT', S, None)
+            self.assertLessEqual(z['notional'], 80 * 5 + 1e-6)
 
     def test_bingx_min_order_and_rounding(self):
         c = {'min_qty': 50.0, 'min_usdt': 2.0, 'qty_precision': 0}
@@ -51,10 +61,10 @@ class SizingTests(unittest.TestCase):
         self.assertTrue(z['skip'] in (None, 'BELOW_BINGX_MIN'))
         c2 = {'min_qty': 1000.0, 'min_usdt': 2.0, 'qty_precision': 0}
         self.assertEqual(ps.size_position(1.0, 1.03, 'SHORT', S, c2)['skip'], 'BELOW_BINGX_MIN')
-        c3 = {'min_qty': 0.001, 'min_usdt': 2.0, 'qty_precision': 3}
+        c3 = {'min_qty': 0.0001, 'min_usdt': 2.0, 'qty_precision': 4}
         z3 = ps.size_position(50000.0, 51500.0, 'SHORT', S, c3)
         self.assertIsNone(z3['skip'])
-        self.assertEqual(round(z3['qty'], 3), z3['qty'])
+        self.assertEqual(round(z3['qty'], 4), z3['qty'])
 
     def test_wrong_side_stop(self):
         self.assertEqual(ps.size_position(100.0, 99.0, 'SHORT', S, None)['skip'], 'STOP_ON_WRONG_SIDE')
@@ -77,13 +87,15 @@ class PrepareTests(unittest.TestCase):
         (notes, rep), st = self.run_prepare([row()])
         self.assertEqual(len(notes), 1)
         text = notes[0][1]
-        for part in ('SHORT DOGE-USDT', 'OI_PRICE_EXPANSION_PROXY_SHORT_1H', 'Риск $1.60 (2% от $80)', 'маржа 5×', '10×',
-                     'не проверен'):
+        for part in ('🔴 ТОРГОВЫЙ СИГНАЛ — SHORT', 'DOGE-USDT', 'OI_PRICE_EXPANSION_PROXY_SHORT_1H', 'Стоп: 103',
+                     '3.00%', 'Тейк: 94', 'RR 2.0', 'Размер: 0.25 DOGE ≈ $25.00', 'Маржа 5× $5.00',
+                     'Риск: $0.80 (1.00% от $80)', 'вес 1% риска', 'не проверен'):
             self.assertIn(part, text)
+        self.assertNotIn('10×', text)
 
     def test_message_is_concise(self):
         (notes, rep), st = self.run_prepare([row()])
-        self.assertLessEqual(len(notes[0][1].splitlines()), 8)
+        self.assertLessEqual(len(notes[0][1].splitlines()), 13)
 
     def test_no_duplicate_while_same_symbol_model_open(self):
         first = row(rid='DOGE:first')
@@ -128,8 +140,9 @@ class PrepareTests(unittest.TestCase):
             (notes, rep), st = self.run_prepare([r], regime=regime)
             self.assertEqual(len(notes), 1 if ok else 0, regime)
             if ok:
-                self.assertIn('LONG DOGE-USDT', notes[0][1])
-                self.assertIn('🔺', notes[0][1])
+                self.assertIn('ТОРГОВЫЙ СИГНАЛ — LONG', notes[0][1])
+                self.assertIn('🟢', notes[0][1])
+                self.assertIn('вес 0.75% риска', notes[0][1])
             else:
                 self.assertEqual(rep['skips_this_run'][0]['reason'], f'BTC_4H_{regime}_LONG')
 
@@ -157,14 +170,16 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(len([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')]), 3)
         self.assertTrue(any(s['reason'].startswith('MAX_SIGNALS_PER_DAY') for s in rep['skips_this_run']))
 
-    def test_default_cap_is_six_with_single_notice(self):
-        self.assertEqual(ps.load_settings('/nonexistent')['max_signals_per_day'], 6)
+    def test_default_cap_is_four_with_single_notice(self):
+        s0 = ps.load_settings('/nonexistent')
+        self.assertEqual((s0['max_signals_per_day'], s0['daily_loss_limit_pct'], s0['risk_pct'], s0['max_leverage']),
+                         (4, 3.0, 1.0, 5))
         rows = [row(rid=f'r{i}', symbol=f'C{i}') for i in range(8)]
         (notes, rep), st = self.run_prepare(rows)
         sig = [k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')]
         caps = [k for k, _ in notes if k.startswith('PUBLIC_CAP:')]
-        self.assertEqual((len(sig), len(caps)), (6, 1))
-        self.assertEqual(sum(1 for x in rep['skips_this_run'] if x['reason'].startswith('MAX_SIGNALS')), 2)
+        self.assertEqual((len(sig), len(caps)), (4, 1))
+        self.assertEqual(sum(1 for x in rep['skips_this_run'] if x['reason'].startswith('MAX_SIGNALS')), 4)
         st['notified'][caps[0]] = NOW
         (notes2, rep2), st = self.run_prepare([row(rid='late', symbol='LATE')], state=st)
         self.assertEqual(notes2, [])        # новых сигналов и повторного уведомления нет
@@ -174,17 +189,17 @@ class PrepareTests(unittest.TestCase):
                                                           **closed_entries(SHORT_B, [2.0, -0.5] * 6, prefix='b')},
                                                  'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
         filler = {f'f{i}': {'ts': NOW - H, 'strategy': SHORT_A, 'symbol': f'F{i}', 'risk_pct': 1.5, 'status': 'closed',
-                            'r': 0.0, 'closed_ms': NOW - H} for i in range(4)}        # 4 сигнала уже ушли сегодня
+                            'r': 0.0, 'closed_ms': NOW - H} for i in range(2)}        # 2 сигнала из 4 уже ушли сегодня
         st['public_signals']['sent'].update(filler)
         rows = [row(strategy=SHORT_A, symbol='AAA', rid='a'), row(strategy=SHORT_B, symbol='BBB', rid='b'),
                 row(strategy=SHORT_A, symbol='CCC', rid='c')]
-        (notes, rep), st = self.run_prepare(rows, state=st)      # осталось 2 места из 6
+        (notes, rep), st = self.run_prepare(rows, state=st)      # осталось 2 места из 4
         self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], ['PUBLIC_SIGNAL:b', 'PUBLIC_SIGNAL:a'])
 
     def test_daily_loss_guard_halts_and_notifies_once(self):
         day0 = NOW // ps.DAY_MS * ps.DAY_MS
         closed = [{'id': f'old{i}', 'status': 'closed', 'net_r': -1.05, 'exit_ms': day0 + H, 'strategy': 'x'}
-                  for i in range(3)]               # -3.15R * 2% = -6.3% <= -6%
+                  for i in range(3)]               # -3.15R * 1% = -3.15% <= -3%
         state = {'notified': {}, 'public_signals': {'sent': {f'old{i}': {'ts': day0 + 1} for i in range(3)},
                                                     'skip_log': [], 'seen_skips': {}}}
         (notes, rep), st = self.run_prepare([row(rid='new1')], state=state, paper_extra=closed,
@@ -265,7 +280,7 @@ class WeightTests(unittest.TestCase):
 
     def test_defaults_before_ten_trades(self):
         w = self.weights(self.results(**{SHORT_A: [1.0] * 9}))
-        self.assertEqual([w[m]['risk_pct'] for m in (SHORT_A, SHORT_B, LONG_C)], [2.0, 2.0, 1.5])
+        self.assertEqual([w[m]['risk_pct'] for m in (SHORT_A, SHORT_B, LONG_C)], [1.0, 1.0, 0.75])
         self.assertFalse(any(o['priority'] for o in w.values()))
 
     def test_best_gets_priority_others_by_sign(self):
@@ -273,20 +288,20 @@ class WeightTests(unittest.TestCase):
                               SHORT_B: [2.0, -0.5] * 6,          # avg +0.75  -> best
                               LONG_C: [-1.0, 0.5] * 6})          # avg -0.25
         w = self.weights(res)
-        self.assertEqual((w[SHORT_B]['risk_pct'], w[SHORT_B]['priority']), (2.0, True))
-        self.assertEqual((w[SHORT_A]['risk_pct'], w[SHORT_A]['priority']), (1.5, False))
-        self.assertEqual((w[LONG_C]['risk_pct'], w[LONG_C]['priority']), (1.0, False))
+        self.assertEqual((w[SHORT_B]['risk_pct'], w[SHORT_B]['priority']), (1.0, True))
+        self.assertEqual((w[SHORT_A]['risk_pct'], w[SHORT_A]['priority']), (0.75, False))
+        self.assertEqual((w[LONG_C]['risk_pct'], w[LONG_C]['priority']), (0.5, False))
 
     def test_no_priority_if_best_avg_not_positive(self):
         res = self.results(**{SHORT_A: [-1.0, 0.5] * 6, SHORT_B: [-1.0, 0.8] * 6})
         w = self.weights(res)
         self.assertFalse(any(o['priority'] for o in w.values()))
-        self.assertEqual((w[SHORT_A]['risk_pct'], w[SHORT_B]['risk_pct']), (1.0, 1.0))
+        self.assertEqual((w[SHORT_A]['risk_pct'], w[SHORT_B]['risk_pct']), (0.5, 0.5))
 
     def test_risk_never_above_cap(self):
         res = self.results(**{SHORT_A: [1.0] * 12})
-        w = self.weights(res, s=dict(S, risk_pct=1.2))
-        self.assertLessEqual(max(o['risk_pct'] for o in w.values()), 1.2)
+        w = self.weights(res, s=dict(S, risk_pct=0.6))
+        self.assertLessEqual(max(o['risk_pct'] for o in w.values()), 0.6)
 
     def test_pause_when_pf_below_threshold_and_n_enough(self):
         res = self.results(**{SHORT_A: [-1.0] * 10 + [0.5] * 5})      # n=15, PF = 2.5/10 = 0.25
@@ -306,7 +321,7 @@ class WeightTests(unittest.TestCase):
 
     def test_weighting_disabled_uses_flat_risk(self):
         s = dict(S, weighting=dict(S['weighting'], enabled=False))
-        self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 1.0}}}, SHORT_A, s)['risk_pct'], 2.0)
+        self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 1.0}}}, SHORT_A, s)['risk_pct'], 1.0)
 
 
 class WeightedPrepareTests(PrepareTests):
@@ -338,8 +353,9 @@ class WeightedPrepareTests(PrepareTests):
         text = {k: v for k, v in notes if k.startswith('PUBLIC_SIGNAL')}
         self.assertIn('⭐ приоритет', text['PUBLIC_SIGNAL:b'])
         self.assertNotIn('⭐', text['PUBLIC_SIGNAL:a'])
-        self.assertIn('Риск $1.60 (2% от $80)', text['PUBLIC_SIGNAL:b'])
-        self.assertIn('Риск $1.20 (1.5% от $80)', text['PUBLIC_SIGNAL:a'])
+        self.assertIn('вес 0.75% риска', text['PUBLIC_SIGNAL:a'])
+        self.assertIn('Риск: $0.80 (1.00% от $80)', text['PUBLIC_SIGNAL:b'])
+        self.assertIn('Риск: $0.60 (0.75% от $80)', text['PUBLIC_SIGNAL:a'])
 
     def test_higher_weight_sent_first_and_preferred_when_room_for_one(self):
         st = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})
@@ -370,12 +386,21 @@ class WeightedPrepareTests(PrepareTests):
 
     def test_daily_guard_uses_actual_risk_of_each_signal(self):
         day0 = NOW // ps.DAY_MS * ps.DAY_MS
-        sent = {f'o{i}': {'ts': day0 + 1, 'strategy': SHORT_A, 'symbol': 'X', 'risk_pct': 1.0, 'status': 'closed',
-                          'r': -1.1, 'closed_ms': day0 + H} for i in range(4)}     # -4.4R * 1% = -4.4% > -6%
+        sent = {f'o{i}': {'ts': day0 + 1, 'strategy': SHORT_A, 'symbol': 'X', 'risk_pct': 0.5, 'status': 'closed',
+                          'r': -1.1, 'closed_ms': day0 + H} for i in range(4)}     # -4.4R * 0.5% = -2.2% > -3%
         st = {'notified': {}, 'public_signals': {'sent': sent, 'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
         (notes, rep), st = self.run_prepare([row(rid='n')], state=st, settings=dict(S, max_signals_per_day=10))
         self.assertFalse(rep['halted'])
-        self.assertAlmostEqual(rep['day_result_pct_of_deposit'], -4.4, places=1)
+        self.assertAlmostEqual(rep['day_result_pct_of_deposit'], -2.2, places=1)
+
+    def test_capped_signal_shows_lower_risk_and_guard_counts_real_risk(self):
+        s = dict(S, risk_pct=12, weighting=dict(S['weighting'], default_risk_pct_other=12.0), max_signals_per_day=4)
+        r = row(stop=102.0, take=96.0, rid='cap')           # по плану 5.5x -> режем до 5x
+        (notes, rep), st = self.run_prepare([r], settings=s)
+        text = notes[0][1]
+        self.assertIn('Позиция ограничена плечом 5×', text)
+        self.assertIn('Риск: $8.80 (11.00% от $80)', text)
+        self.assertAlmostEqual(st['public_signals']['sent']['cap']['risk_pct'], 11.0, places=2)
 
     def test_weekly_summary_monday_once(self):
         monday = NOW + 3 * ps.DAY_MS                    # NOW — пятница

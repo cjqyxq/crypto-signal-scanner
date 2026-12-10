@@ -1,6 +1,6 @@
 """Telegram-слой публичной версии: только выбранные модели, фильтры, размер позиции, дневной лимит.
 
-ТОЛЬКО PAPER. Модуль не содержит кода выставления ордеров и не использует ключи биржи.
+ТОЛЬКО СИГНАЛЫ (полу-live). Модуль не содержит кода выставления ордеров и не использует ключи биржи.
 Решения принимаются по уже зарегистрированным в бумажных журналах сигналам:
   1. модель должна быть в списке active_models (settings.json или ACTIVE_MODELS);
   2. режим BTC 4H (market_regime_v4 через market_regime_gate): шорт пропускается при TRANSITION / UNKNOWN,
@@ -25,29 +25,30 @@ DEFAULTS = {
     'active_models': ['OI_PRICE_EXPANSION_PROXY_SHORT_1H', 'MTF_LAB_WEEKLY_FLIP_SHORT_1H',
                       'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'],
     'deposit_usd': 80.0,
-    'risk_pct': 2.0,
+    'risk_pct': 1.0,                 # максимум риска на сделку, % депозита
     'cost_pct': 0.2,
-    'leverages_shown': [5, 10],
-    'max_leverage': 10,
+    'leverages_shown': [5],
+    'max_leverage': 5,
+    'min_capped_risk_fraction': 0.5,  # при ограничении плечом: если реальный риск < 50% плана — сигнал пропускается
     'min_stop_pct': 2.0,
     'block_btc_4h_regimes_short': ['TRANSITION', 'UNKNOWN'],
     'block_btc_4h_regimes_long': ['TRANSITION', 'UNKNOWN', 'DOWNTREND'],
-    'daily_loss_limit_pct': 6.0,
-    'max_signals_per_day': 6,
+    'daily_loss_limit_pct': 3.0,
+    'max_signals_per_day': 4,
     # Адаптивные веса моделей (риск на сделку зависит от скользящих бумажных результатов).
     'weighting': {
         'enabled': True,
         'window_trades': 20,          # скользящее окно: последние N закрытых бумажных сделок модели
         'fallback_days': 14,          # если закрытых сделок меньше N — берутся сделки за последние D дней
         'min_trades': 10,             # меньше этого — риск по умолчанию (default_risk_pct)
-        'priority_risk_pct': 2.0,     # лучшая модель по среднему R (n >= min_trades, avg R > 0)
-        'positive_risk_pct': 1.5,     # прочие с avg R > 0
-        'nonpositive_risk_pct': 1.0,  # avg R <= 0
+        'priority_risk_pct': 1.0,     # лучшая модель по среднему R (n >= min_trades, avg R > 0)
+        'positive_risk_pct': 0.75,    # прочие с avg R > 0
+        'nonpositive_risk_pct': 0.5,  # avg R <= 0
         'pause_min_trades': 15,       # пауза, если n >= этого и PF < pause_pf
         'pause_pf': 0.8,
         'unpause_pf': 1.0,            # снятие паузы, когда скользящий PF >= этого
-        'default_risk_pct': {'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H': 1.5},
-        'default_risk_pct_other': 2.0,
+        'default_risk_pct': {'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H': 0.75},
+        'default_risk_pct_other': 1.0,
         'weekly_summary': True,
     },
 }
@@ -124,6 +125,11 @@ def size_position(entry, stop, side, settings, contract=None):
     cost = float(settings['cost_pct']) / 100
     risk_usd = deposit * risk_pct / 100
     notional = risk_usd / (stop_frac + cost)
+    needed_lev = notional / deposit
+    max_notional = deposit * float(settings['max_leverage'])
+    capped = notional > max_notional
+    if capped:                      # позиция ограничена максимальным плечом (реальный риск станет меньше плана)
+        notional = max_notional
     qty = notional / entry
     note = []
     if contract:
@@ -140,12 +146,12 @@ def size_position(entry, stop, side, settings, contract=None):
         note.append('Мин. ордер BingX не проверен (нет данных контракта) — проверь в приложении')
         qty = float(f'{qty:.4g}')
         notional = qty * entry
-    needed_lev = notional / deposit
-    if notional > deposit * float(settings['max_leverage']):
+    real_risk = notional * (stop_frac + cost)
+    if capped and real_risk < float(settings.get('min_capped_risk_fraction', 0.5)) * risk_usd:
         return {'skip': 'NEEDS_OVER_MAX_LEVERAGE', 'notional': notional, 'needed_leverage': needed_lev,
                 'stop_pct': stop_frac * 100, 'risk_usd': risk_usd}
-    real_risk = notional * (stop_frac + cost)
     return {'skip': None, 'stop_pct': stop_frac * 100, 'risk_usd': risk_usd, 'real_risk_usd': real_risk,
+            'real_risk_pct': real_risk / deposit * 100, 'capped': capped,
             'notional': notional, 'qty': qty, 'needed_leverage': needed_lev,
             'margins': {int(lv): notional / lv for lv in settings['leverages_shown']},
             'notes': note,
@@ -161,22 +167,30 @@ def btc_regime(market, signal_close_ms):
 
 def format_message(row, sizing, regime, settings, priority=False):
     side = row['side'].upper()
-    arrow = '🔻' if side == 'SHORT' else '🔺'
+    head = '🟢 ТОРГОВЫЙ СИГНАЛ — LONG' if side == 'LONG' else '🔴 ТОРГОВЫЙ СИГНАЛ — SHORT'
     base = row['symbol']
     stop, take, ref = row['stop'], row.get('take'), row['reference_close']
+    sgn = '−' if side == 'LONG' else '+'
+    rr = ''
+    if take and abs(ref - stop) > 0:
+        rr = f" · RR {abs(take - ref) / abs(ref - stop):.1f}"
     margins = ' · '.join(f"{lv}× ${m:.2f}" for lv, m in sizing['margins'].items())
-    star = ' ⭐ приоритет' if priority else ''
-    lines = [f"{arrow} {side} {base}-USDT · {row['frame']}{star}",
-             f"Вход ≈ {fmt(ref)} (след. свеча) · Стоп {fmt(stop)} ({sizing['stop_pct']:.2f}%)"
-             + (f" · Тейк {fmt(take)}" if take else ''),
-             f"Объём ≈ ${sizing['notional']:.2f} = {sizing['qty']:g} {base} · маржа {margins}",
-             f"Риск ${sizing['risk_usd']:.2f} ({settings['risk_pct']:g}% от ${settings['deposit_usd']:g}) · BTC 4H: {regime}",
-             f"Модель: {row['strategy']}"]
-    if sizing['warn_leverage']:
-        lv = ', '.join(f'{x}×' for x in sizing['warn_leverage'])
-        lines.append(f"⚠️ При {lv} маржи не хватает: нужно плечо ≥ {sizing['needed_leverage']:.1f}×")
+    risk_pct = float(settings['risk_pct'])
+    weight = f"вес {risk_pct:g}% риска" + (' · ⭐ приоритет' if priority else '')
+    lines = [head,
+             f"{base}-USDT · {row['frame']}",
+             f"Вход ≈ {fmt(ref)} (открытие следующей свечи; рынком или лимиткой рядом)",
+             f"Стоп: {fmt(stop)} ({sgn}{sizing['stop_pct']:.2f}% от входа)",
+             (f"Тейк: {fmt(take)}{rr}" if take else 'Тейк: нет'),
+             f"Размер: {sizing['qty']:g} {base} ≈ ${sizing['notional']:.2f}",
+             f"Маржа {margins}",
+             f"Риск: ${sizing['real_risk_usd']:.2f} ({sizing['real_risk_pct']:.2f}% от ${settings['deposit_usd']:g})"]
+    if sizing.get('capped'):
+        lines.append(f"⚠️ Позиция ограничена плечом {int(settings['max_leverage'])}× (по плану нужно "
+                     f"{sizing['needed_leverage']:.1f}×): риск ${sizing['real_risk_usd']:.2f} вместо ${sizing['risk_usd']:.2f}")
+    lines += [f"Модель: {row['strategy']} · {weight}", f"BTC 4H: {regime}"]
     lines += sizing['notes']
-    lines.append('PAPER-сигнал, ордера бот не ставит.')
+    lines.append('Бот ордера не ставит: решение и исполнение — за тобой. Стоп ставь сразу.')
     return '\n'.join(lines)
 
 
@@ -432,7 +446,7 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         notifications.append(('PUBLIC_SIGNAL:' + row['id'],
                               format_message(row, sizing, regime, rs, priority=bool(o.get('priority')))))
         ps['sent'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
-                                 'notional': round(sizing['notional'], 2), 'risk_pct': risk}
+                                 'notional': round(sizing['notional'], 2), 'risk_pct': round(sizing['real_risk_pct'], 4)}
         n_today += 1
     halt_key = 'PUBLIC_HALT:' + day_key
     if halted and halt_key not in state.get('notified', {}):
