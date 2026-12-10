@@ -74,6 +74,16 @@
     "force_stage": null,
     "offset": 0
   },
+  "account": {
+    "enabled": true,
+    "count_trades_since": "2026-12-10",
+    "use_equity": true,
+    "use_positions_filter": true,
+    "use_daily_pnl": true,
+    "notify_unavailable": true,
+    "timeout_s": 10,
+    "max_calls": 16
+  },
   "daily_report_telegram": false,
   "stats_keep_days": 90,
   "deposit_usd": 80.0,

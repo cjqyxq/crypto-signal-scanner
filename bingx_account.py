@@ -1,0 +1,238 @@
+"""BingX READ-ONLY доступ к аккаунту (USDT-M перпетуалы). Только подписанные GET и жёсткий allowlist путей.
+
+Правила безопасности (репозиторий публичный, логи публичные):
+* клиент физически не умеет отправлять ничего, кроме GET на разрешённые пути (проверка ДО отправки);
+* ключи, подписи, балансы, позиции, PnL не печатаются и не пишутся ни в какие файлы — только в память;
+* наружу выходят лишь обобщённые статусы: 'ok' / код ошибки.
+"""
+import hashlib
+import hmac
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+BASE = 'https://open-api.bingx.com'
+ALLOWED_PATHS = frozenset({
+    '/openApi/swap/v2/user/balance',            # баланс/эквити USDT-M
+    '/openApi/swap/v2/user/positions',          # открытые позиции
+    '/openApi/swap/v2/user/income',             # история PnL / комиссии / фандинг
+    '/openApi/swap/v2/trade/allFillOrders',     # история исполнений (закрытые сделки)
+})
+# Явный запрет (defense in depth): даже если allowlist когда-нибудь расширят по ошибке
+DENY_RE = re.compile(r'(?i)(trade/order|placeorder|cancel|close|leverage|margin|transfer|withdraw|'
+                     r'positionside|listenkey|batch|replace|test|oco|twap|trigger|copytrading|subaccount|apikey)')
+DAY_MS = 86_400_000
+
+
+class GuardError(Exception):
+    """Запрос не прошёл allowlist — до сети не доходит."""
+
+
+class AccountError(Exception):
+    """Обобщённая ошибка без секретов: .code — короткий безопасный код."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def check_request(method, path, body=None, host=BASE):
+    if str(method).upper() != 'GET':
+        raise GuardError('only GET allowed')
+    if body:
+        raise GuardError('body not allowed')
+    if not isinstance(path, str) or not path.startswith('/') or '?' in path or '#' in path or '..' in path or '//' in path:
+        raise GuardError('bad path')
+    if host != BASE:
+        raise GuardError('host not allowed')
+    if DENY_RE.search(path.replace('allFillOrders', 'allFills')):
+        raise GuardError('denied path')
+    if path not in ALLOWED_PATHS:
+        raise GuardError('path not in allowlist')
+    return True
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def sign(secret, query):
+    return hmac.new(secret.encode(), query.encode(), hashlib.sha256).hexdigest()
+
+
+class Client:
+    """Подписанный GET-клиент. Ключи только в памяти, в исключениях и репрезентации их нет."""
+
+    def __init__(self, api_key, secret, timeout=10, opener=None, clock=time.time, max_calls=16):
+        self._key, self._secret = api_key, secret
+        self.timeout, self.clock, self.max_calls, self.calls = timeout, clock, max_calls, 0
+        self._opener = opener or urllib.request.build_opener(_NoRedirect)
+
+    def __repr__(self):
+        return '<BingXReadOnlyClient>'
+
+    def get(self, path, params=None):
+        check_request('GET', path)                       # allowlist ДО любых действий
+        if self.calls >= self.max_calls:
+            raise AccountError('call_budget')
+        self.calls += 1
+        q = dict(params or {})
+        q['timestamp'] = int(self.clock() * 1000)
+        q['recvWindow'] = 5000
+        qs = urllib.parse.urlencode(q)
+        url = f'{BASE}{path}?{qs}&signature={sign(self._secret, qs)}'
+        req = urllib.request.Request(url, method='GET', headers={'X-BX-APIKEY': self._key,
+                                                                'User-Agent': 'WealthScanner/0.1'})
+        try:
+            with self._opener.open(req, timeout=self.timeout) as resp:
+                doc = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            try:
+                doc = json.loads(e.read().decode())
+            except Exception:
+                raise AccountError(f'http_{e.code}') from None
+        except Exception as e:
+            raise AccountError('network_' + type(e).__name__) from None
+        code = str(doc.get('code', 0)) if isinstance(doc, dict) else 'bad_payload'
+        if code != '0':
+            raise AccountError(f'api_{code}')
+        return doc.get('data')
+
+
+# ---------- разбор ответов ----------
+
+def _f(x, default=0.0):
+    try:
+        v = float(x)
+        return v if v == v else default
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_equity(data):
+    d = data.get('balance') if isinstance(data, dict) and 'balance' in data else data
+    if isinstance(d, list):
+        d = next((x for x in d if str(x.get('asset', 'USDT')).upper() == 'USDT'), d[0] if d else None)
+    if not isinstance(d, dict):
+        return None
+    eq = _f(d.get('equity'), None) if d.get('equity') is not None else None
+    if eq is None:
+        eq = _f(d.get('balance'), 0.0) + _f(d.get('unrealizedProfit'), 0.0)
+    return eq if eq > 0 else None
+
+
+def parse_positions(data):
+    """-> (set базовых тикеров с открытой позицией, суммарный нереализованный PnL)."""
+    rows = data if isinstance(data, list) else (data or {}).get('positions', []) if isinstance(data, dict) else []
+    syms, unreal = set(), 0.0
+    for p in rows:
+        if abs(_f(p.get('positionAmt'))) > 0:
+            syms.add(str(p.get('symbol', '')).upper().replace('-USDT', '').replace('USDT', ''))
+            unreal += _f(p.get('unrealizedProfit'))
+    return syms, unreal
+
+
+def parse_fills(data):
+    rows = data.get('fill_orders') or data.get('fills') or [] if isinstance(data, dict) else (data or [])
+    return rows if isinstance(rows, list) else []
+
+
+def closing_orders(fills, since_ms=0):
+    """Закрывающие ордера = ордера, у чьих исполнений realizedPnl != 0."""
+    ids = set()
+    for x in fills:
+        if _f(x.get('realizedPnl')) != 0 and int(_f(x.get('time'), 0)) >= since_ms:
+            ids.add(str(x.get('orderId') or x.get('tradeId')))
+    return len(ids)
+
+
+def parse_date_ms(text):
+    try:
+        return int(datetime.strptime(str(text), '%Y-%m-%d').replace(tzinfo=timezone.utc).timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
+def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep):
+    """Моментальный снимок аккаунта (только в памяти). Каждая часть независима и может не получиться.
+
+    {'ok': bool, 'reason': str|None, 'parts': {'balance','positions','pnl','history'} -> 'ok'|код,
+     'equity','open_symbols','pnl_today','closed_trades'}"""
+    out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None,
+           'unrealized': None, 'closed_trades': None}
+    if not cfg.get('enabled', True):
+        out['reason'] = 'disabled'
+        return out
+    key, secret = (env.get('BINGX_API_KEY') or '').strip(), (env.get('BINGX_SECRET_KEY') or '').strip()
+    if client is None:
+        if not key or not secret:
+            out['reason'] = 'нет ключей BINGX_API_KEY/BINGX_SECRET_KEY'
+            return out
+        client = Client(key, secret, timeout=float(cfg.get('timeout_s', 10)), max_calls=int(cfg.get('max_calls', 16)))
+    day0 = now_ms // DAY_MS * DAY_MS
+
+    def part(name, fn):
+        try:
+            out['parts'][name] = 'ok'
+            return fn()
+        except AccountError as e:
+            out['parts'][name] = e.code
+        except GuardError:
+            out['parts'][name] = 'guard'
+        except Exception:
+            out['parts'][name] = 'error'
+        return None
+
+    if cfg.get('use_equity', True):
+        out['equity'] = part('balance', lambda: parse_equity(client.get('/openApi/swap/v2/user/balance')))
+        if out['parts'].get('balance') == 'ok' and out['equity'] is None:
+            out['parts']['balance'] = 'no_equity'
+    if cfg.get('use_positions_filter', True) or cfg.get('use_daily_pnl', True):
+        pos = part('positions', lambda: parse_positions(client.get('/openApi/swap/v2/user/positions')))
+        if pos:
+            out['open_symbols'], out['unrealized'] = pos
+
+    def today_pnl():
+        rows = client.get('/openApi/swap/v2/user/income', {'startTime': day0, 'endTime': now_ms, 'limit': 1000})
+        return sum(_f(r.get('income')) for r in (rows or [])
+                   if r.get('incomeType') in ('REALIZED_PNL', 'TRADING_FEE', 'FUNDING_FEE'))
+    if cfg.get('use_daily_pnl', True):
+        realized = part('pnl', today_pnl)
+        if realized is not None and out['unrealized'] is not None:
+            out['pnl_today'] = realized + out['unrealized']
+
+    def history():
+        since = max(parse_date_ms(cfg.get('count_trades_since', '')), now_ms - 85 * DAY_MS)
+        total, t = set(), since
+        while t < now_ms:
+            end = min(t + 7 * DAY_MS - 1, now_ms)
+            fills = parse_fills(client.get('/openApi/swap/v2/trade/allFillOrders',
+                                           {'tradingUnit': 'COIN', 'startTs': t, 'endTs': end}))
+            for x in fills:
+                if _f(x.get('realizedPnl')) != 0 and int(_f(x.get('time'), 0)) >= since:
+                    total.add(str(x.get('orderId') or x.get('tradeId')))
+            t = end + 1
+            if t < now_ms:
+                sleep(0.25)
+        return len(total)
+    out['closed_trades'] = part('history', history)
+    good = [k for k, v in out['parts'].items() if v == 'ok']
+    out['ok'] = bool(good)
+    bad = {k: v for k, v in out['parts'].items() if v != 'ok'}
+    if bad:
+        out['reason'] = ', '.join(f'{k}: {v}' for k, v in sorted(bad.items()))
+    return out
+
+
+def status_line(snap):
+    """Безопасная строка для публичного лога: без значений."""
+    if snap.get('ok') and not snap.get('reason'):
+        return 'account: ok'
+    if snap.get('ok'):
+        return f"account: partial ({snap['reason']})"
+    return f"account: unavailable ({snap.get('reason')})"

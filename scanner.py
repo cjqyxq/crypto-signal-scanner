@@ -22,6 +22,7 @@ from research_probes import latest as research_probe_candidates, _candidate as r
 from smc_probes import latest as smc_probe_candidates, NAMES as SMC_NAMES, VERSION as SMC_VERSION
 from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
+import bingx_account  # PUBLIC: read-only аккаунт
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
@@ -1033,6 +1034,10 @@ def main():
     # PUBLIC VERSION: the original multi-model Telegram pipeline (profit signals, VWAP quotes,
     # watch digests, ...) is replaced by public_signals.prepare: allowlisted models only,
     # BTC-4H-regime and min-stop filters, position sizing and a daily loss guard.
+    # PUBLIC: READ-ONLY аккаунт BingX (только подписанные GET по allowlist; данные только в памяти, в лог — лишь статус)
+    _acct=bingx_account.snapshot(public_signals.load_settings(ROOT)['account'],os.environ,int(time.time()*1000))
+    public_signals.ACCOUNT=_acct
+    print(bingx_account.status_line(_acct))
     notifications,public_signals_report=public_signals.prepare(
         ROOT,paper_state,lab_for_profit,state,marketdata,int(time.time()*1000),
         contracts_payload=contracts)
