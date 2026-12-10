@@ -17,7 +17,7 @@ H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
 KEY, SECRET = 'KEY_abcdef123456', 'SECRET_zyxwvu987654'
-S = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False)             # force_stage=None: автоматический этап; суточный отчёт выкл. в тестах
+S = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False))             # force_stage=None: автоматический этап; суточный отчёт выкл. в тестах
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 
 
@@ -215,15 +215,15 @@ class IntegrationTests(unittest.TestCase):
     def test_sizing_uses_real_equity_and_shows_balance(self):
         (notes, rep), st, root, log = self.prep([row()], acct(equity=200.0, closed_trades=12))
         text = notes[0][1]
-        self.assertIn('Баланс BingX: $200.00', text)
-        self.assertIn('Риск: $4.00 (2.00% от $200)', text)        # полный этап: 2% от эквити
+        self.assertIn('Баланс $200.00', text)
+        self.assertIn('риск $4.00 (2.00%)', text)        # полный этап: 2% от эквити
         (notes, rep), st, root, log = self.prep([row()], acct(equity=200.0, closed_trades=3))
-        self.assertIn('Риск: $2.00 (1.00% от $200)', notes[0][1])  # разгон считается по реальным сделкам
+        self.assertIn('риск $2.00 (1.00%)', notes[0][1])  # разгон считается по реальным сделкам
         self.assertIn('Этап: разгон 3/10', notes[0][1])
 
     def test_fallback_to_settings_deposit_without_account(self):
         (notes, rep), st, root, log = self.prep([row()], None)
-        self.assertIn('от $80)', notes[0][1])
+        self.assertIn('Депозит (настройка) $80.00', notes[0][1])
         self.assertNotIn('Баланс BingX', notes[0][1])
 
     def test_ramp_uses_signal_count_when_history_unavailable(self):
@@ -278,11 +278,11 @@ class IntegrationTests(unittest.TestCase):
         self.assertIsNone(rep['day_result_pct_of_deposit'])
         self.assertIsNone(rep['risk_stage']['count'])
         self.assertNotIn('notional', json.dumps(st['public_signals']['sent']))
-        self.assertIn('Баланс BingX: $234.57', notes[0][1])                                     # только в Telegram
+        self.assertIn('Баланс $234.57', notes[0][1])                                     # только в Telegram
 
     def test_weekly_summary_gets_balance_line(self):
-        txt = ps.weekly_summary_text({'models': {}}, None, 'Этап: x\nБаланс BingX: $200.00')
-        self.assertIn('Баланс BingX: $200.00', txt)
+        txt = ps.weekly_summary_text({'models': {}}, None, 'Этап: x\nБаланс $200.00')
+        self.assertIn('Баланс $200.00', txt)
 
 
 if __name__ == '__main__':

@@ -6,7 +6,7 @@ import public_signals as ps
 H = 3_600_000
 H4 = 4 * H
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H if (DAY := ps.DAY_MS) else 0
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False)   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False))   # тесты по умолчанию — полный этап
 
 
 def row(strategy='OI_PRICE_EXPANSION_PROXY_SHORT_1H', ref=100.0, stop=103.0, take=94.0, symbol='DOGE', rid=None,
@@ -88,8 +88,8 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         text = notes[0][1]
         for part in ('🔴 ТОРГОВЫЙ СИГНАЛ [B] — SHORT', 'DOGE-USDT', 'OI_PRICE_EXPANSION_PROXY_SHORT_1H', 'Стоп: 103',
-                     '3.00%', 'Тейк: 94', 'RR 2.0', 'Размер: 0.5 DOGE ≈ $50.00', 'Маржа 5× $10.00',
-                     'Риск: $1.60 (2.00% от $80)', 'вес 2% риска', 'не проверен'):
+                     '3.00%', 'Тейк: 94', 'RR 2.0', 'позиция $50.00 (0.5 DOGE)', 'маржа 5× $10.00',
+                     'риск $1.60 (2.00%)', 'вес 2% риска', 'не проверен'):
             self.assertIn(part, text)
         self.assertNotIn('10×', text)
 
@@ -354,8 +354,8 @@ class WeightedPrepareTests(PrepareTests):
         self.assertIn('⭐ приоритет', text['PUBLIC_SIGNAL:b'])
         self.assertNotIn('⭐', text['PUBLIC_SIGNAL:a'])
         self.assertIn('вес 1.5% риска', text['PUBLIC_SIGNAL:a'])
-        self.assertIn('Риск: $1.60 (2.00% от $80)', text['PUBLIC_SIGNAL:b'])
-        self.assertIn('Риск: $1.20 (1.50% от $80)', text['PUBLIC_SIGNAL:a'])
+        self.assertIn('риск $1.60 (2.00%)', text['PUBLIC_SIGNAL:b'])
+        self.assertIn('риск $1.20 (1.50%)', text['PUBLIC_SIGNAL:a'])
 
     def test_higher_weight_sent_first_and_preferred_when_room_for_one(self):
         st = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})
@@ -399,7 +399,7 @@ class WeightedPrepareTests(PrepareTests):
         (notes, rep), st = self.run_prepare([r], settings=s)
         text = notes[0][1]
         self.assertIn('Позиция ограничена плечом 5×', text)
-        self.assertIn('Риск: $8.80 (11.00% от $80)', text)
+        self.assertIn('риск $8.80 (11.00%)', text)
         self.assertAlmostEqual(st['public_signals']['sent']['cap']['risk_pct'], 11.0, places=2)
 
     def test_weights_recomputed_when_settings_change_and_never_above_cap(self):
@@ -409,7 +409,7 @@ class WeightedPrepareTests(PrepareTests):
                                                                                   'priority': False}}}}}
         (notes, rep), st = self.run_prepare([row()], state=st)      # старые веса (2%) с другими настройками -> пересчёт
         self.assertEqual(st['public_signals']['weights']['models'][SHORT_A]['risk_pct'], 2.0)
-        self.assertIn('Риск: $1.60 (2.00% от $80)', notes[0][1])
+        self.assertIn('риск $1.60 (2.00%)', notes[0][1])
         self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 3.0}}}, SHORT_A, S)['risk_pct'], 2.0)
 
     def test_weekly_summary_monday_once(self):
