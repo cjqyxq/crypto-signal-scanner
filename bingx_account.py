@@ -158,13 +158,13 @@ def parse_date_ms(text):
         return 0
 
 
-def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep):
+def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
     """Моментальный снимок аккаунта (только в памяти). Каждая часть независима и может не получиться.
 
     {'ok': bool, 'reason': str|None, 'parts': {'balance','positions','pnl','history'} -> 'ok'|код,
      'equity','open_symbols','pnl_today','closed_trades'}"""
     out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None,
-           'unrealized': None, 'closed_trades': None}
+           'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None}
     if not cfg.get('enabled', True):
         out['reason'] = 'disabled'
         return out
@@ -221,6 +221,23 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep):
                 sleep(0.25)
         return len(total)
     out['closed_trades'] = part('history', history)
+
+    def income_sum(lo, hi):
+        total, t = 0.0, lo
+        while t < hi:
+            end = min(t + 3 * DAY_MS - 1, hi)
+            rows = client.get('/openApi/swap/v2/user/income', {'startTime': t, 'endTime': end, 'limit': 1000})
+            total += sum(_f(r.get('income')) for r in (rows or [])
+                         if r.get('incomeType') in ('REALIZED_PNL', 'TRADING_FEE', 'FUNDING_FEE'))
+            t = end + 1
+            if t < hi:
+                sleep(0.25)
+        return total
+    if report_days and cfg.get('use_daily_pnl', True):          # только когда в этом запуске уходит суточный отчёт
+        out['pnl_prev'] = part('report_pnl', lambda: income_sum(day0 - int(report_days) * DAY_MS, day0 - 1))
+        since = parse_date_ms(cfg.get('count_trades_since', ''))
+        if since and out['pnl_prev'] is not None:
+            out['pnl_since'] = part('report_total', lambda: income_sum(since, day0 - 1))
     good = [k for k, v in out['parts'].items() if v == 'ok']
     out['ok'] = bool(good)
     bad = {k: v for k, v in out['parts'].items() if v != 'ok'}

@@ -64,11 +64,14 @@ def build_daily(ps, day_key, day0):
             'closed_today': {
                 'live_sent': {'total': pf_stats([v['r'] for v in live]),
                               'by_model': _group(live, 'strategy'), 'by_grade': _group(live, 'grade'),
-                              'by_exit_reason': _group(live, 'exit_reason')},
+                              'by_exit_reason': _group(live, 'exit_reason'),
+                              'by_funding_pass': _group(live, 'funding_pass')},
                 'tracked_not_sent': {'total': pf_stats([v['r'] for v in tracked]),
                                      'by_model': _group(tracked, 'strategy'), 'by_grade': _group(tracked, 'grade')},
                 'paper_only': {'total': pf_stats([v['r'] for v in paper]), 'by_model': _group(paper, 'strategy'),
-                               'by_exit_reason': _group(paper, 'exit_reason')}}}
+                               'by_exit_reason': _group(paper, 'exit_reason'),
+                               'by_funding_pass': _group(paper, 'funding_pass')},
+                'funding_all': _group(live + tracked + paper, 'funding_pass')}}
 
 
 def build_summary(ps, now, weights=None, days=14):
@@ -90,14 +93,16 @@ def build_summary(ps, now, weights=None, days=14):
     return {'generated_ms': now,
             'live_sent': {'total': pf_stats([v['r'] for v in live]), 'by_model': _group(live, 'strategy'),
                           'by_grade': _group(live, 'grade'), 'by_exit_reason': _group(live, 'exit_reason'),
-                          'by_cvd_agree': _group(live, 'cvd_agree'), 'by_cvd_div': _group(live, 'cvd_div')},
+                          'by_cvd_agree': _group(live, 'cvd_agree'), 'by_cvd_div': _group(live, 'cvd_div'),
+                          'by_funding_pass': _group(live, 'funding_pass')},
             'tracked_not_sent': {'total': pf_stats([v['r'] for v in tracked]), 'by_grade': _group(tracked, 'grade'),
                                  'by_cvd_agree': _group(tracked, 'cvd_agree'), 'by_model': _group(tracked, 'strategy')},
             'paper_only': {m: {'all': pf_stats([x['r'] for x in vs]),
                                'by_regime': _group(vs, 'regime'),
                                'by_btc_shock': _group(vs, 'shock'), 'by_cvd_agree': _group(vs, 'cvd_agree'),
-                               'by_cvd_div': _group(vs, 'cvd_div'), 'by_atr_flag': _group(vs, 'atr_flag'),
+                               'by_cvd_div': _group(vs, 'cvd_div'), 'by_funding_pass': _group(vs, 'funding_pass'), 'by_atr_flag': _group(vs, 'atr_flag'),
                                'by_exit_reason': _group(vs, 'exit_reason')} for m, vs in sorted(paper_models.items())},
+            'funding_all': _group(live + tracked + paper, 'funding_pass'),
             f'last_{days}d': {'sent': sent_total, 'sent_by_grade': grade_counts, 'blocked_by_reason': blocked},
             'weights': (weights or {}).get('models')}
 

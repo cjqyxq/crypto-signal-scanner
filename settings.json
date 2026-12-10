@@ -10,7 +10,10 @@
   "paper_only_models": [
     "VP_SUPPORT_LONG_1H",
     "OVERSOLD_HL_BREAK_LONG_1H",
-    "CVD_DIVERGENCE_REV_1H"
+    "CVD_DIVERGENCE_REV_1H",
+    "BREAKOUT_OI_VOL_4H",
+    "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H",
+    "OI_PRICE_EXPANSION_REAL_OI_LONG_1H"
   ],
   "low_priority_models": {
     "ROLLING_VWAP_REV_SHORT_15M": 1.0,
@@ -82,9 +85,69 @@
     "use_daily_pnl": true,
     "notify_unavailable": true,
     "timeout_s": 10,
-    "max_calls": 16
+    "max_calls": 40
   },
-  "daily_report_telegram": false,
+  "funding_filter": {
+    "enabled": true,
+    "enforce_live": false,
+    "long_max_pct8h": 0.05,
+    "short_min_pct8h": 0.0,
+    "long_max_annualized_pct": null
+  },
+  "deriv": {
+    "enabled": true,
+    "oi_symbols": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "BNB",
+      "XRP",
+      "DOGE",
+      "ADA",
+      "AVAX",
+      "LINK",
+      "LTC",
+      "DOT",
+      "TRX"
+    ],
+    "pace_s": 1.0,
+    "keep_hours": 40,
+    "oi_min_change_pct": 1.0,
+    "breakout_donchian": 20,
+    "breakout_vol_ratio": 1.5,
+    "breakout_min_oi_change_pct": 2.0,
+    "breakout_oi_lookback_bars": [
+      1,
+      2,
+      3
+    ]
+  },
+  "momentum_ls": {
+    "enabled": true,
+    "rebalance_days": 5,
+    "universe_size": 45,
+    "min_quote_volume_usd": 5000000,
+    "lookbacks_days": [
+      14,
+      28,
+      56
+    ],
+    "skip_days": 1,
+    "n_long": 5,
+    "n_short": 5,
+    "fee_pct": 0.05,
+    "start_equity": 100.0,
+    "pace_s": 0.15,
+    "curve_keep_days": 120
+  },
+  "protection": {
+    "enabled": true,
+    "reduce_at_pct": 2.0,
+    "reduce_factor": 0.5,
+    "stop_at_pct": 3.0
+  },
+  "daily_report_telegram": true,
+  "report_every_days": 1,
   "stats_keep_days": 90,
   "deposit_usd": 80.0,
   "risk_pct": 2.0,
@@ -104,7 +167,7 @@
     "UNKNOWN",
     "DOWNTREND"
   ],
-  "daily_loss_limit_pct": 4.0,
+  "daily_loss_limit_pct": 6.7,
   "max_signals_per_day": 4,
   "weighting": {
     "enabled": true,
