@@ -93,3 +93,10 @@
 
 ## PUMP_FADE_SHORT_15M_1H
 - `pump_fade.py` (новый): памп 2–8ч ≥15%, триггер слабости 15m/1h, скан широкой вселенной по тикеру; `scanner.py` — хук; `paper_journal.py` — сохранение аннотаций; `public_signals.py` — `pump_tags`, режимы выхода для модели. Тесты: `tests/test_pump_fade.py`.
+
+## VWAP_RANGE_REV_1H
+- Новый модуль `vwap_range.py` (VWAP/σ за 12 баров 1h, ER за 72 бара, сигналы лонг/шорт), подключён в `scanner.py` после PUMP_FADE.
+- `paper_only_models` + `VWAP_RANGE_REV_1H`; удержание 48 баров 1h (`time_exit.bars_by_model`); префикс `VWAP_RANGE_` в проверке «одна позиция на символ» журнала.
+- `with_full_stop_policy` не переписывает тейк, если у кандидата `fixed_take` (цель = VWAP на момент входа).
+- Аннотации `stop_below_live_min`, `would_block_regime`, `would_block_shock` сохраняются в журнале и в бумажной книге.
+- Встроенное расписание GitHub в `.github/workflows/skan.yml` НЕ возвращалось (удалено пользователем в bfdec24); тест `test_t46` теперь проверяет отсутствие `schedule:`.
