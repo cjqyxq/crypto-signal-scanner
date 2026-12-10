@@ -6,7 +6,7 @@ import public_signals as ps
 H = 3_600_000
 H4 = 4 * H
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H if (DAY := ps.DAY_MS) else 0
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False)   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False)   # тесты по умолчанию — полный этап
 
 
 def row(strategy='OI_PRICE_EXPANSION_PROXY_SHORT_1H', ref=100.0, stop=103.0, take=94.0, symbol='DOGE', rid=None,

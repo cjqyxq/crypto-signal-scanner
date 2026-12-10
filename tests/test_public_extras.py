@@ -12,7 +12,7 @@ import public_stats as pst
 H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False)   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False)   # тесты по умолчанию — полный этап
 SHORT1 = 'OI_PRICE_EXPANSION_PROXY_SHORT_1H'
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 LONG = 'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'
@@ -357,7 +357,7 @@ class RiskScaleTests(Base):
 
 class RampTests(Base):
     """Разгон риска: пока закрытых live-сигналов < 10 — риск и веса ×0.5 (макс. 1%), затем 2%."""
-    RAMP = dict(ps.DEFAULTS, daily_report_telegram=False)                       # force_stage=None -> автоматический выбор
+    RAMP = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False)                       # force_stage=None -> автоматический выбор
 
     def sent_closed(self, n, r=1.0, risk=1.0):
         return {f'c{i}': {'ts': NOW - 3 * DAY, 'strategy': SHORT2, 'symbol': f'C{i}', 'status': 'closed', 'r': r,
