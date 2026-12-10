@@ -100,3 +100,7 @@
 - `with_full_stop_policy` не переписывает тейк, если у кандидата `fixed_take` (цель = VWAP на момент входа).
 - Аннотации `stop_below_live_min`, `would_block_regime`, `would_block_shock` сохраняются в журнале и в бумажной книге.
 - Встроенное расписание GitHub в `.github/workflows/skan.yml` НЕ возвращалось (удалено пользователем в bfdec24); тест `test_t46` теперь проверяет отсутствие `schedule:`.
+
+## Шорт разрешён при BTC 4H TRANSITION (11.12.2026)
+- `block_btc_4h_regimes_short`: `['TRANSITION', 'UNKNOWN']` → `['UNKNOWN']` (в `settings.json` и в `DEFAULTS` public_signals.py). Лонги не менялись: по-прежнему блокируются при TRANSITION / UNKNOWN / DOWNTREND. Размер риска и фильтр шока не менялись.
+- Аннотации `would_block_regime` бумажных моделей (VWAP_RANGE_REV_1H, PUMP_FADE_SHORT_15M_1H) используют ту же настройку, поэтому для шортов в TRANSITION теперь false. Ранее записанные аннотации не пересчитываются.

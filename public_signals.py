@@ -3,7 +3,7 @@
 ТОЛЬКО СИГНАЛЫ (полу-live). Модуль не содержит кода выставления ордеров и не использует ключи биржи.
 Решения принимаются по уже зарегистрированным в бумажных журналах сигналам:
   1. модель должна быть в списке active_models (settings.json или ACTIVE_MODELS);
-  2. режим BTC 4H (market_regime_v4 через market_regime_gate): шорт пропускается при TRANSITION / UNKNOWN,
+  2. режим BTC 4H (market_regime_v4 через market_regime_gate): шорт пропускается при UNKNOWN (TRANSITION для шорта разрешён с 11.12.2026),
      лонг — при TRANSITION / UNKNOWN / DOWNTREND (собственный бычий фильтр лонг-модели bull_long_regime остаётся);
   3. сигнал пропускается, если стоп ближе min_stop_pct % к цене сигнала;
   4. размер: риск$ = депозит * risk% ; объём = риск$ / (стоп% + издержки%);
@@ -127,7 +127,7 @@ DEFAULTS = {
     'max_leverage': 5,
     'min_capped_risk_fraction': 0.5,  # при ограничении плечом: если реальный риск < 50% плана — сигнал пропускается
     'min_stop_pct': 2.0,
-    'block_btc_4h_regimes_short': ['TRANSITION', 'UNKNOWN'],
+    'block_btc_4h_regimes_short': ['UNKNOWN'],
     'block_btc_4h_regimes_long': ['TRANSITION', 'UNKNOWN', 'DOWNTREND'],
     'daily_loss_limit_pct': 6.7,
     'max_signals_per_day': 4,
