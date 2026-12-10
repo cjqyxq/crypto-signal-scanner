@@ -105,9 +105,11 @@ DEFAULTS = {
     'vwap_range': {'enabled': True, 'vwap_bars': 12, 'sigma_mult': 1.0, 'er_bars': 72, 'er_max': 0.10, 'stop_mult': 1.5,
                    'min_quote_volume_usd': 300000, 'max_symbols': 400, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 60,
                    'live_min_stop_pct': 2.0, 'min_stop_pct': 0.05, 'max_stop_pct': 25.0},
+    # исключение из only_a_signals: SHORT грейда B при режиме BTC 4H из regimes отправляется live с урезанным риском (≤ risk_cap_pct) и плечом ≤ max_leverage
+    'b_short_transition': {'enabled': True, 'regimes': ['TRANSITION'], 'risk_cap_pct': 1.0, 'max_leverage': 5},
     'pump_fade': {'enabled': True, 'pump_min_pct': 15.0, 'pump_min_hours': 2, 'pump_max_hours': 8, 'min_quote_volume_usd': 300000,
                   'max_deep_checks': 70, 'workers': 4, 'pace_s': 0.05, 'time_budget_s': 45,
-                  'wick_frac': 0.5, 'level_tol_pct': 1.0, 'vol_decline_ratio': 0.6, 'vol_recent_bars': 3,
+                  'wick_frac': 0.5, 'level_tol_pct': 1.0, 'vol_decline_ratio': 0.75, 'min_signs': 2, 'vol_recent_bars': 3,
                   'stop_buffer_pct': 0.3, 'min_stop_pct': 2.0, 'max_stop_pct': 20.0,
                   'atr_tag_pct': 4.0, 'new_listing_days': 60, 'age_recheck_hours': 24},
     'promotion': {'enabled': True, 'mode': 'suggest', 'min_pf': 1.3, 'min_trades': 25, 'near_min_trades': 15,
@@ -148,7 +150,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition')
 
 
 def _deep(base, over):
@@ -360,9 +362,11 @@ def sizing_line(sizing, settings, base, equity, margins):
 
 
 def format_message(row, sizing, regime, settings, priority=False, grade=None, time_exit=None, stage=None, equity=None,
-                   protect=None, flags=None, majors=None, exit_lines=None, streak=None):
+                   protect=None, flags=None, majors=None, exit_lines=None, streak=None, b_tag=None):
     side = row['side'].upper()
     mark = f" [{grade['grade']}]" if grade else ''
+    if b_tag:                                       # исключение «B-шорт в TRANSITION»: явная пометка в заголовке
+        mark = f" [{grade['grade'] if grade else 'B'} · {b_tag['regime']} · риск {b_tag['risk']:g}%]"
     head = (f'🟢 ТОРГОВЫЙ СИГНАЛ{mark} — LONG' if side == 'LONG' else f'🔴 ТОРГОВЫЙ СИГНАЛ{mark} — SHORT')
     base = row['symbol']
     stop, take, ref = row['stop'], row.get('take'), row['reference_close']
@@ -387,6 +391,8 @@ def format_message(row, sizing, regime, settings, priority=False, grade=None, ti
     if grade:
         lines.append(f"Грейд {grade['grade']} · оценка {grade['score']:g}/9")
     lines.append(f"BTC 4H: {regime}")
+    if b_tag:
+        lines.append(f"⚠️ Исключение: грейд B, SHORT при BTC 4H {b_tag['regime']} — риск ограничен {b_tag['risk']:g}%, плечо ≤ {b_tag['lev']:g}×")
     if stage:
         lines.append(stage_line(stage, settings))
     ext = flags_line(flags)
@@ -1198,7 +1204,7 @@ def pump_tags(t, regime, shock, s):
     paper-вход они не блокируют."""
     out = {}
     for k in ('pump_gain_pct', 'pump_high', 'pump_low', 'launchpad_high_vol', 'new_listing', 'atr_pct_1h', 'stop_pct_actual',
-              'trigger_tf', 'trigger_wick_frac', 'trigger_close_back', 'trigger_vol_ratio', 'pump_target_1r'):
+              'trigger_tf', 'trigger_wick_frac', 'trigger_close_back', 'trigger_vol_ratio', 'trigger_signs', 'pump_target_1r'):
         if k in t:
             out[k] = t[k]
     blocked = s.get('block_btc_4h_regimes_short') or []
@@ -1544,6 +1550,7 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     dayc.setdefault('blocked', {}); dayc.setdefault('sent_by_model', {}); dayc.setdefault('sent_by_grade', {})
     dayc.setdefault('not_sent_by_grade', {})
     send_grades = {'A'} if s.get('only_a_signals') else {'A', 'B'}
+    bcfg = s.get('b_short_transition') or {}
     if not s['grading'].get('enabled', True):
         send_grades = {'A', 'B', 'C'}
 
@@ -1724,7 +1731,9 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                                         'risk_pct': 0.0, 'virtual': True, 'grade': g['grade'], 'score': g['score'],
                                         'why': 'paused', **note(row, s, market)}
             skip(row, 'MODEL_PAUSED_PAPER_TRACKED_ONLY'); continue
-        if g['grade'] not in send_grades:
+        b_exc = bool(g['grade'] == 'B' and 'B' not in send_grades and bcfg.get('enabled', True)
+                     and row['side'].upper() == 'SHORT' and regime in (bcfg.get('regimes') or []))
+        if g['grade'] not in send_grades and not b_exc:
             ps['virtual'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
                                         'risk_pct': 0.0, 'virtual': True, 'grade': g['grade'], 'score': g['score'],
                                         'why': 'grade', **note(row, s, market)}
@@ -1738,7 +1747,11 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         boosted = bool(streak['active'] and not protect_factor)
         if boosted:
             risk = boosted_risk(risk, s['streak_boost'])
-        rs = dict(s, risk_pct=risk, max_leverage=leverage_max(s, g['grade']), _symbol=row['symbol'])
+        lev_max = leverage_max(s, g['grade'])
+        if b_exc:                                    # B-шорт в TRANSITION: риск ≤ cap (после буста/защиты), плечо ≤ max_leverage
+            risk = min(risk, float(bcfg.get('risk_cap_pct', 1.0)))
+            lev_max = min(lev_max, float(bcfg.get('max_leverage', 5)))
+        rs = dict(s, risk_pct=risk, max_leverage=lev_max, _symbol=row['symbol'])
         sizing = size_position(row['reference_close'], row['stop'], row['side'].upper(), rs,
                                contracts.get(row['symbol']))
         if sizing.get('skip'):
@@ -1752,7 +1765,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                                              time_exit=time_exit_bars(row['strategy'], s), stage=stage,
                                              equity=equity, protect=protect_factor, flags=fl,
                                              majors=majors_label, exit_lines=exit_lines,
-                                             streak=(streak['n'], risk) if boosted else None)))
+                                             streak=(streak['n'], risk) if boosted else None,
+                                             b_tag=({'regime': regime, 'risk': risk, 'lev': lev_max} if b_exc else None))))
         ps['sent'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
                                  'risk_pct': round(sizing['real_risk_pct'], 4),
                                  **({} if equity else {'notional': round(sizing['notional'], 2)}),
@@ -1760,10 +1774,13 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                                  'stop': row['stop'], 'regime': regime, 'sig_ms': row['signal_open_ms'],
                                  'stage': stage['name'], 'take': row.get('take'),
                                  **({'pyr_plan': pyr_plan} if pyr_plan else {}),
-                                 **({'streak': streak['n']} if boosted else {}), **fl}
+                                 **({'streak': streak['n']} if boosted else {}),
+                                 **({'b_transition': True} if b_exc else {}), **fl}
         if protect_factor:
             bump(dayc, 'risk_reduced')
         bump(dayc, 'sent'); bump(dayc['sent_by_model'], row['strategy']); bump(dayc['sent_by_grade'], g['grade'])
+        if b_exc:
+            bump(dayc, 'sent_b_transition')
         n_today += 1
         if row['strategy'] in low_priority:
             n_low_today += 1

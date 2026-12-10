@@ -268,6 +268,14 @@
     "min_stop_pct": 0.05,
     "max_stop_pct": 25.0
   },
+  "b_short_transition": {
+    "enabled": true,
+    "regimes": [
+      "TRANSITION"
+    ],
+    "risk_cap_pct": 1.0,
+    "max_leverage": 5
+  },
   "pump_fade": {
     "enabled": true,
     "pump_min_pct": 15.0,
@@ -280,7 +288,8 @@
     "time_budget_s": 45,
     "wick_frac": 0.5,
     "level_tol_pct": 1.0,
-    "vol_decline_ratio": 0.6,
+    "vol_decline_ratio": 0.75,
+    "min_signs": 2,
     "vol_recent_bars": 3,
     "stop_buffer_pct": 0.3,
     "min_stop_pct": 2.0,
