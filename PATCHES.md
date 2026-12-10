@@ -21,3 +21,7 @@
 - `settings.json`: в `active_models` добавлена `BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H` (алиас создаётся `bull_long_regime.promote_all` в `scanner.py` — код не менялся, проверено повтором 6 реальных сигналов); `block_btc_4h_regimes` разделён на `_short` (TRANSITION/UNKNOWN) и `_long` (TRANSITION/UNKNOWN/DOWNTREND).
 - `public_signals.py`: фильтр режима BTC выбирается по стороне сигнала; причина пропуска `BTC_4H_<РЕЖИМ>_<LONG|SHORT>`.
 - `tests/test_public_signals.py`: тесты режимов и минимального стопа для лонга.
+
+## Добавлено: адаптивные веса
+- `public_signals.py`: учёт исходов отправленных (`state.public_signals.sent`) и «виртуальных» сигналов моделей на паузе (`virtual`), пересчёт весов раз в сутки UTC (`weights`), порядок отправки по весу, еженедельная сводка. Параметры — `settings.json → weighting`.
+- `tests/test_public_signals.py`: тесты скользящей статистики, весов, паузы/восстановления, порядка отправки, дневного лимита и сводки.
