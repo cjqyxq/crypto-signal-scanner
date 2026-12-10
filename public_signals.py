@@ -15,17 +15,46 @@
 import json
 import math
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 from market_regime_gate import _asof_4h
+import cvd_flow
+from public_stats import (bump, reason_key, build_daily, build_summary, write_stats, daily_text, pf_stats)
 
 DAY_MS = 86_400_000
 DEFAULTS = {
+    # LIVE-модели (идут в Telegram): три основные + две с пониженным весом
     'active_models': ['OI_PRICE_EXPANSION_PROXY_SHORT_1H', 'MTF_LAB_WEEKLY_FLIP_SHORT_1H',
-                      'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'],
+                      'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H',
+                      'ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER'],
+    # только бумажный учёт и недельная сводка; в Telegram НЕ отправляются, слоты и дневной лимит не расходуют
+    'paper_only_models': ['VP_SUPPORT_LONG_1H', 'OVERSOLD_HL_BREAK_LONG_1H', 'CVD_DIVERGENCE_REV_1H'],
+    # live-модели с жёстким потолком риска и низшим приоритетом (оригинальные три всегда первыми)
+    'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 1.0, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0},
+    'low_priority_max_per_day': 2,       # из max_signals_per_day им доступно не больше стольких слотов
+    # промоушен paper -> live вручную (правкой настроек): n >= promote_min_trades и PF > promote_min_pf
+    'promote_min_trades': 15,
+    'promote_min_pf': 1.0,
+    # грейд сигнала A/B/C: баллы 0..9 (модель+PF до 4, режим BTC до 2, RR до 1, объём до 1, стоп до 1)
+    'grading': {'enabled': True, 'a_min': 6.5, 'b_min': 4.5},
+    'only_a_signals': False,             # true: в Telegram только грейд A, B ведётся как C (бумажный учёт)
+    # шок BTC: падение блокирует лонги по альтам, рост — шорты (live; paper-only только помечаются)
+    'btc_shock': {'enabled': True, 'h1_pct': 1.5, 'h4_pct': 3.0},
+    # фильтр волатильности: ATR14 в % от цены на ТФ модели
+    'atr_filter': {'enabled': True, 'bounds_pct': {'15m': [0.25, 2.5], '1h': [0.5, 5.0], '4h': [1.0, 10.0]}},
+    # выход по времени: через N свечей ТФ модели позиция закрывается по close (reason 'time_exit')
+    'time_exit': {'enabled': True, 'bars': {'15m': 48, '1h': 24, '4h': 12}, 'bars_by_model': {}},
+    # CVD-прокси (только paper/аннотации): taker-buy klines Binance; сигналы НЕ блокирует
+    'cvd': {'enabled': True, 'window_hours': 12, 'min_price_move_pct': 0.3, 'min_slope': 0.03,
+            'max_fetches_per_run': 40, 'time_budget_s': 60, 'timeout_s': 8, 'bars': 200, 'scan_symbols_max': 12},
+    # разгон риска: пока закрытых live-сигналов < trades_threshold — риск и веса × factor (макс. 1%), дальше полный (2%)
+    'risk_ramp': {'enabled': True, 'trades_threshold': 10, 'factor': 0.5, 'force_stage': None, 'offset': 0},
+    'daily_report_telegram': False,      # true: одна короткая суточная сводка после 00:00 UTC
+    'stats_keep_days': 90,
     'deposit_usd': 80.0,
-    'risk_pct': 1.0,                 # максимум риска на сделку, % депозита
+    'risk_pct': 2.0,                 # максимум риска на сделку, % депозита
     'cost_pct': 0.2,
     'leverages_shown': [5],
     'max_leverage': 5,
@@ -33,7 +62,7 @@ DEFAULTS = {
     'min_stop_pct': 2.0,
     'block_btc_4h_regimes_short': ['TRANSITION', 'UNKNOWN'],
     'block_btc_4h_regimes_long': ['TRANSITION', 'UNKNOWN', 'DOWNTREND'],
-    'daily_loss_limit_pct': 3.0,
+    'daily_loss_limit_pct': 4.0,
     'max_signals_per_day': 4,
     # Адаптивные веса моделей (риск на сделку зависит от скользящих бумажных результатов).
     'weighting': {
@@ -41,35 +70,48 @@ DEFAULTS = {
         'window_trades': 20,          # скользящее окно: последние N закрытых бумажных сделок модели
         'fallback_days': 14,          # если закрытых сделок меньше N — берутся сделки за последние D дней
         'min_trades': 10,             # меньше этого — риск по умолчанию (default_risk_pct)
-        'priority_risk_pct': 1.0,     # лучшая модель по среднему R (n >= min_trades, avg R > 0)
-        'positive_risk_pct': 0.75,    # прочие с avg R > 0
-        'nonpositive_risk_pct': 0.5,  # avg R <= 0
+        'priority_risk_pct': 2.0,     # лучшая модель по среднему R (n >= min_trades, avg R > 0)
+        'positive_risk_pct': 1.5,     # прочие с avg R > 0
+        'nonpositive_risk_pct': 1.0,  # avg R <= 0
         'pause_min_trades': 15,       # пауза, если n >= этого и PF < pause_pf
         'pause_pf': 0.8,
         'unpause_pf': 1.0,            # снятие паузы, когда скользящий PF >= этого
-        'default_risk_pct': {'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H': 0.75},
-        'default_risk_pct_other': 1.0,
+        'default_risk_pct': {'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H': 1.5},
+        'default_risk_pct_other': 2.0,
         'weekly_summary': True,
     },
 }
+NESTED = ('risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit')
+
+
+def _deep(base, over):
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = _deep(out[k], v) if isinstance(out.get(k), dict) and isinstance(v, dict) else v
+    return out
+
+
 ENV_FLOAT = {'DEPOSIT_USD': 'deposit_usd', 'RISK_PCT': 'risk_pct', 'COST_PCT': 'cost_pct',
              'MIN_STOP_PCT': 'min_stop_pct', 'DAILY_LOSS_LIMIT_PCT': 'daily_loss_limit_pct'}
 
 
 def load_settings(root=None):
     s = dict(DEFAULTS)
-    s['weighting'] = dict(DEFAULTS['weighting'])
     path = Path(root or Path(__file__).resolve().parent) / 'settings.json'
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
-        s.update({k: v for k, v in data.items() if k in DEFAULTS and k != 'weighting'})
-        if isinstance(data.get('weighting'), dict):
-            s['weighting'].update(data['weighting'])
+        s.update({k: v for k, v in data.items() if k in DEFAULTS and k not in NESTED})
+        for k in NESTED:
+            if isinstance(data.get(k), dict):
+                s[k] = _deep(DEFAULTS[k], data[k])
     except (OSError, ValueError):
         pass
-    s['weighting'] = dict(s['weighting'])
+    for k in NESTED:
+        s[k] = _deep(DEFAULTS[k], s[k])
     if os.getenv('WEIGHTING_ENABLED', '').strip() in ('0', 'false', 'False'):
         s['weighting']['enabled'] = False
+    if os.getenv('ONLY_A_SIGNALS', '').strip() in ('1', 'true', 'True'):
+        s['only_a_signals'] = True
     for env, key in ENV_FLOAT.items():
         raw = os.getenv(env, '').strip()
         if raw:
@@ -87,6 +129,12 @@ def load_settings(root=None):
 
 
 def active_models(root=None):
+    """Все модели, которые сканер регистрирует в бумажном журнале: live + paper-only."""
+    s = load_settings(root)
+    return frozenset(s['active_models']) | frozenset(s.get('paper_only_models', []))
+
+
+def live_models(root=None):
     return frozenset(load_settings(root)['active_models'])
 
 
@@ -165,9 +213,10 @@ def btc_regime(market, signal_close_ms):
         return 'UNKNOWN'
 
 
-def format_message(row, sizing, regime, settings, priority=False):
+def format_message(row, sizing, regime, settings, priority=False, grade=None, time_exit=None, stage=None):
     side = row['side'].upper()
-    head = '🟢 ТОРГОВЫЙ СИГНАЛ — LONG' if side == 'LONG' else '🔴 ТОРГОВЫЙ СИГНАЛ — SHORT'
+    mark = f" [{grade['grade']}]" if grade else ''
+    head = (f'🟢 ТОРГОВЫЙ СИГНАЛ{mark} — LONG' if side == 'LONG' else f'🔴 ТОРГОВЫЙ СИГНАЛ{mark} — SHORT')
     base = row['symbol']
     stop, take, ref = row['stop'], row.get('take'), row['reference_close']
     sgn = '−' if side == 'LONG' else '+'
@@ -188,7 +237,15 @@ def format_message(row, sizing, regime, settings, priority=False):
     if sizing.get('capped'):
         lines.append(f"⚠️ Позиция ограничена плечом {int(settings['max_leverage'])}× (по плану нужно "
                      f"{sizing['needed_leverage']:.1f}×): риск ${sizing['real_risk_usd']:.2f} вместо ${sizing['risk_usd']:.2f}")
-    lines += [f"Модель: {row['strategy']} · {weight}", f"BTC 4H: {regime}"]
+    lines += [f"Модель: {row['strategy']} · {weight}"]
+    if grade:
+        lines.append(f"Грейд {grade['grade']} · оценка {grade['score']:g}/9")
+    lines.append(f"BTC 4H: {regime}")
+    if stage:
+        lines.append(stage_line(stage, settings))
+    if time_exit:
+        hours = time_exit * FRAME_MS.get(row['frame'], 3_600_000) / 3_600_000
+        lines.append(f"Выход по времени: через {time_exit} св. (~{hours:g}ч), если нет тейка/стопа")
     lines += sizing['notes']
     lines.append('Бот ордера не ставит: решение и исполнение — за тобой. Стоп ставь сразу.')
     return '\n'.join(lines)
@@ -239,6 +296,7 @@ def update_outcomes(book, index, now):
             v['status'] = 'closed'
             v['r'] = float(t['net_r'])
             v['closed_ms'] = int(t['exit_ms']) if isinstance(t.get('exit_ms'), int) else now
+            v['exit_reason'] = t.get('reason')
         elif t.get('status') == 'invalid':
             del book[sid]
 
@@ -274,15 +332,25 @@ def rolling_stats(results, now, w):
             'wr_pct': round(100 * sum(1 for r in rs if r > 0) / n, 1) if n else None}
 
 
+def risk_cap(model, s):
+    """Потолок риска модели: общий risk_pct, а у low_priority_models — их собственный."""
+    cap = float(s['risk_pct'])
+    lp = s.get('low_priority_models') or {}
+    if model in lp:
+        cap = min(cap, float(lp[model]))
+    return cap
+
+
 def default_risk(model, s):
     w = s['weighting']
-    return min(float(w['default_risk_pct'].get(model, w['default_risk_pct_other'])), float(s['risk_pct']))
+    return min(float(w['default_risk_pct'].get(model, w['default_risk_pct_other'])), risk_cap(model, s))
 
 
-def compute_weights(models, results_by_model, prev, now, s):
-    """Пересчёт весов (раз в сутки UTC). Возвращает {model: {...stats, risk_pct, paused, priority, status}}."""
+def compute_weights(models, results_by_model, prev, now, s, paper_models=()):
+    """Пересчёт весов (раз в сутки UTC). Возвращает {model: {...stats, risk_pct, paused, priority, status}}.
+    paper_models — только бумажный учёт: риск 0, статус «paper», отдельная статистика с фильтром режима BTC."""
     w = s['weighting']
-    cap = float(s['risk_pct'])
+    lp = s.get('low_priority_models') or {}
     out = {}
     for m in models:
         st = rolling_stats(results_by_model.get(m, []), now, w)
@@ -292,8 +360,10 @@ def compute_weights(models, results_by_model, prev, now, s):
             paused = True
         elif was_paused and (st['n'] == 0 or (st['pf'] is not None and st['pf'] >= float(w['unpause_pf']))):
             paused = False
-        out[m] = dict(st, paused=paused, priority=False, risk_pct=default_risk(m, s), basis='default')
-    ready = [m for m in models if out[m]['n'] >= int(w['min_trades']) and not out[m]['paused']]
+        out[m] = dict(st, paused=paused, priority=False, risk_pct=default_risk(m, s), basis='default',
+                      low_priority=m in lp, paper=False)
+    # «лучшая» модель выбирается только среди основных (low_priority не могут получить ⭐)
+    ready = [m for m in models if out[m]['n'] >= int(w['min_trades']) and not out[m]['paused'] and m not in lp]
     best = None
     pos = [m for m in ready if out[m]['avg_r'] > 0]
     if pos:
@@ -309,30 +379,241 @@ def compute_weights(models, results_by_model, prev, now, s):
                 o['risk_pct'], o['basis'] = float(w['positive_risk_pct']), 'avg_r_positive'
             else:
                 o['risk_pct'], o['basis'] = float(w['nonpositive_risk_pct']), 'avg_r_nonpositive'
-            o['risk_pct'] = min(o['risk_pct'], cap)
+            o['risk_pct'] = min(o['risk_pct'], risk_cap(m, s))
         o['status'] = 'пауза' if o['paused'] else ('приоритет' if o['priority'] else 'активна')
+    blocked_long = set(s.get('block_btc_4h_regimes_long') or [])
+    for m in paper_models:
+        res = results_by_model.get(m, [])
+        st = rolling_stats(res, now, w)
+        flt = rolling_stats([x for x in res if x.get('regime') not in blocked_long
+                             and x.get('shock') != 'DOWN' and x.get('atr_flag') in (None, 'OK')], now, w)
+        ready = (st['n'] >= int(s['promote_min_trades']) and st['pf'] is not None
+                 and st['pf'] > float(s['promote_min_pf']))
+        out[m] = dict(st, paused=False, priority=False, risk_pct=0.0, basis='paper_only', paper=True,
+                      low_priority=False, status='paper', regime_filtered=flt, promote_ready=bool(ready))
     return out
 
 
 def model_weight(weights, model, s):
     """Вес модели из сохранённых; если пересчёта ещё не было — значения по умолчанию."""
     if not s['weighting'].get('enabled', True):
-        return {'risk_pct': float(s['risk_pct']), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
+        return {'risk_pct': risk_cap(model, s), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
     o = (weights or {}).get('models', {}).get(model)
     if o:
-        return dict(o, risk_pct=min(float(o.get('risk_pct', 0)), float(s['risk_pct'])))
+        return dict(o, risk_pct=min(float(o.get('risk_pct', 0)), risk_cap(model, s)))
     return {'risk_pct': default_risk(model, s), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
 
 
-def weekly_summary_text(weights):
-    lines = ['📊 Недельная сводка (скользящее окно: последние сделки/14 дн.; бумажные результаты)']
-    for m, o in sorted((weights or {}).get('models', {}).items()):
-        if o['n']:
-            lines.append(f"{m}: n={o['n']} · WR {o['wr_pct']:.0f}% · {o['total_r']:+.1f}R · PF {o['pf']:.2f} · "
-                         f"риск {o['risk_pct']:g}% · {o['status']}")
+def _stat_line(o):
+    return (f"n={o['n']} · WR {o['wr_pct']:.0f}% · {o['total_r']:+.1f}R · PF {o['pf']:.2f}"
+            if o['n'] else 'n=0 (нет закрытых сделок)')
+
+
+def weekly_summary_text(weights, summary=None, stage_text=None):
+    lines = ['📊 Недельная сводка (скользящее окно: последние сделки/14 дн.)']
+    if stage_text:
+        lines.append(stage_text)
+    models = (weights or {}).get('models', {})
+    for m, o in sorted(models.items(), key=lambda kv: (kv[1].get('paper', False), kv[0])):
+        if o.get('paper'):
+            line = f"{m} [paper]: {_stat_line(o)}"
+            f = o.get('regime_filtered') or {}
+            if f.get('n'):
+                line += f" · с фильтром режима: n={f['n']}, {f['total_r']:+.1f}R, PF {f['pf']:.2f}"
+            if o.get('promote_ready'):
+                line += ' · ✅ можно повысить до live'
+            lines.append(line)
         else:
-            lines.append(f"{m}: n=0 (нет закрытых сделок) · риск {o['risk_pct']:g}% · {o['status']}")
+            tag = ' (низкий приоритет)' if o.get('low_priority') else ''
+            lines.append(f"{m}{tag}: {_stat_line(o)} · риск {o['risk_pct']:g}% · {o['status']}")
+    if summary:
+        gl = []
+        for g in ('A', 'B', 'C'):
+            st = (summary.get('live_sent', {}).get('by_grade', {}) or {}).get(g) or \
+                 (summary.get('tracked_not_sent', {}).get('by_grade', {}) or {}).get(g)
+            if st and st['n']:
+                tag = '' if g in (summary.get('live_sent', {}).get('by_grade') or {}) else ' (не отправлялся)'
+                gl.append(f"{g}{tag}: n={st['n']}, {st['total_r']:+.1f}R, PF {st['pf']:.2f}")
+        if gl:
+            lines.append('Грейды: ' + ' · '.join(gl))
     return '\n'.join(lines)
+
+
+# ---------- время выхода, ATR, шок BTC, грейд ----------
+
+CVD_PROVIDER = None   # ставится scanner.py (cvd_flow.Provider); None -> CVD-пометки не пишутся
+
+
+def cvd_note(row, s):
+    """CVD-аннотация сигнала (slope, дивергенция, согласие со стороной); при любой ошибке — {}."""
+    try:
+        return cvd_flow.annotate(CVD_PROVIDER, row, s['cvd'])
+    except Exception:
+        return {}
+
+
+def ramp_stage(ps_state, s):
+    """Считает закрытые live-сигналы (устойчивый счётчик, не зависит от чистки журнала) и выбирает этап."""
+    cfg = s['risk_ramp']
+    rs = ps_state.setdefault('ramp', {'closed': 0, 'counted': []})
+    counted = set(rs.get('counted', []))
+    for sid, v in ps_state['sent'].items():
+        if v.get('status') == 'closed' and sid not in counted:
+            counted.add(sid)
+            rs['closed'] = int(rs.get('closed', 0)) + 1
+    rs['counted'] = sorted(counted & set(ps_state['sent']))        # хранить id только живых записей
+    thr = int(cfg.get('trades_threshold', 10))
+    count = int(rs['closed']) + int(cfg.get('offset', 0) or 0)
+    forced = cfg.get('force_stage')
+    if not cfg.get('enabled', True):
+        name = 'full'
+    elif forced in ('ramp', 'full'):
+        name = forced
+    else:
+        name = 'ramp' if count < thr else 'full'
+    return {'name': name, 'count': max(count, 0), 'threshold': thr, 'forced': forced in ('ramp', 'full')}
+
+
+def apply_ramp(s, stage):
+    """Копия настроек с рисками × factor на этапе «разгон»; на полном этапе — без изменений."""
+    s = dict(s)
+    if stage['name'] != 'ramp':
+        return s
+    f = float(s['risk_ramp'].get('factor', 0.5))
+    s['risk_pct'] = round(float(s['risk_pct']) * f, 4)
+    w = dict(s['weighting'])
+    for k in ('priority_risk_pct', 'positive_risk_pct', 'nonpositive_risk_pct', 'default_risk_pct_other'):
+        w[k] = round(float(w[k]) * f, 4)
+    w['default_risk_pct'] = {m: round(float(v) * f, 4) for m, v in w['default_risk_pct'].items()}
+    s['weighting'] = w
+    s['low_priority_models'] = {m: round(float(v) * f, 4) for m, v in (s.get('low_priority_models') or {}).items()}
+    return s
+
+
+def stage_line(stage, s=None):
+    cap = f"{float(stage.get('cap', (s or {}).get('risk_pct', 0))):g}%"
+    if stage['name'] == 'ramp':
+        return f"Этап: разгон {stage['count']}/{stage['threshold']}, риск до {cap}"
+    return f"Этап: полный риск (≥{stage['threshold']} закрытых), риск до {cap}"
+
+
+def frame_of_model(model):
+    m = re.search(r'_(15M|30M|1H|4H)(?:_PAPER)?$', model)
+    return m.group(1).lower() if m else '1h'
+
+
+FRAME_MS = {'15m': 900_000, '30m': 1_800_000, '1h': 3_600_000, '4h': 14_400_000}
+
+
+def time_exit_bars(model, s):
+    """Сколько свечей ТФ модели держим позицию до выхода по времени (None, если выключено)."""
+    te = s['time_exit']
+    if not te.get('enabled', True):
+        return None
+    if model in (te.get('bars_by_model') or {}):
+        return int(te['bars_by_model'][model])
+    return int(te['bars'].get(frame_of_model(model), 24))
+
+
+def apply_time_exit(holds, s):
+    """Подменяет сроки удержания paper_journal.HOLDS для моделей публичной сборки (выход по времени)."""
+    if not s['time_exit'].get('enabled', True):
+        return {}
+    applied = {}
+    for m in set(s['active_models']) | set(s.get('paper_only_models') or []):
+        applied[m] = holds[m] = time_exit_bars(m, s)
+    return applied
+
+
+def atr_pct(market, row):
+    """ATR14 (Уайлдер) на ТФ сигнала в % от close сигнальной свечи; None, если данных мало."""
+    bars = market.get((row['symbol'], row['frame'])) or []
+    idx = next((i for i in range(len(bars) - 1, -1, -1) if bars[i]['t'] == row['signal_open_ms']), None)
+    if idx is None or idx < 20:
+        return None
+    seg = bars[max(0, idx - 150):idx + 1]
+    val = None
+    for i, b in enumerate(seg):
+        prev = seg[i - 1]['c'] if i else b['c']
+        tr = max(b['h'] - b['l'], abs(b['h'] - prev), abs(b['l'] - prev))
+        val = tr if val is None else (val * 13 + tr) / 14
+    close = seg[-1]['c']
+    return val / close * 100 if close > 0 and val is not None else None
+
+
+def atr_flag(pct, frame, s):
+    """'LOW' / 'HIGH' / None по границам settings.atr_filter.bounds_pct[ТФ]."""
+    cfg = s['atr_filter']
+    if pct is None or not cfg.get('enabled', True) or frame not in cfg['bounds_pct']:
+        return None
+    lo, hi = cfg['bounds_pct'][frame]
+    return 'LOW' if pct < lo else ('HIGH' if pct > hi else None)
+
+
+def vol_ratio(market, row):
+    bars = market.get((row['symbol'], row['frame'])) or []
+    idx = next((i for i in range(len(bars) - 1, -1, -1) if bars[i]['t'] == row['signal_open_ms']), None)
+    if idx is None or idx < 21:
+        return None
+    avg = sum(b['v'] for b in bars[idx - 20:idx]) / 20
+    return bars[idx]['v'] / avg if avg > 0 else None
+
+
+def btc_shock(market, signal_close_ms, s):
+    """'DOWN' / 'UP' / None. Изменение BTC за последний закрытый 1h-бар и за 4 часа (по close) на момент сигнала."""
+    cfg = s['btc_shock']
+    if not cfg.get('enabled', True):
+        return None
+    hour = 3_600_000
+    bars = sorted((b for b in (market.get(('BTC', '1h')) or []) if b['t'] + hour <= signal_close_ms),
+                  key=lambda b: b['t'])
+    if len(bars) < 5 or signal_close_ms - (bars[-1]['t'] + hour) >= 2 * hour:
+        return None
+    c = [b['c'] for b in bars]
+    if min(c[-5:]) <= 0:
+        return None
+    ch1 = (c[-1] / c[-2] - 1) * 100
+    ch4 = (c[-1] / c[-5] - 1) * 100
+    h1, h4 = float(cfg['h1_pct']), float(cfg['h4_pct'])
+    if ch1 <= -h1 or ch4 <= -h4:
+        return 'DOWN'
+    if ch1 >= h1 or ch4 >= h4:
+        return 'UP'
+    return None
+
+
+def grade_signal(row, regime, o, vr, stop_pct, s):
+    """Грейд A/B/C. Баллы: модель+PF (0..4), режим BTC (0..2), RR (0..1), объём (0..1), стоп (0..1)."""
+    w = s['weighting']
+    low = row['strategy'] in (s.get('low_priority_models') or {})
+    n, avg, pf = o.get('n', 0) or 0, o.get('avg_r'), o.get('pf')
+    ready = n >= int(w['min_trades'])
+    if o.get('priority'):
+        model_pts = 3.0
+    elif ready and (avg or 0) > 0:
+        model_pts = 2.5
+    elif ready:
+        model_pts = 1.0
+    else:
+        model_pts = 2.0
+    if low:
+        model_pts = min(model_pts, 1.5)
+    if ready and pf is not None:
+        model_pts += 1.0 if pf >= 1.5 else (0.5 if pf >= 1.0 else -1.0)
+    model_pts = max(0.0, min(4.0, model_pts))
+    side = row['side'].upper()
+    good = 'DOWNTREND' if side == 'SHORT' else 'UPTREND'
+    reg_pts = 2.0 if regime == good else (1.0 if regime == 'RANGE' else 0.0)
+    risk = abs(row['reference_close'] - row['stop'])
+    rr = abs((row.get('take') or row['reference_close']) - row['reference_close']) / risk if risk else 0.0
+    rr_pts = 1.0 if rr >= 2.0 else (0.5 if rr >= 1.5 else 0.0)
+    vol_pts = 0.0 if vr is None else (1.0 if vr >= 1.5 else (0.5 if vr >= 1.2 else 0.0))
+    stop_pts = 1.0 if 2.0 <= stop_pct <= 6.0 else (0.5 if stop_pct <= 10.0 else 0.0)
+    score = round(model_pts + reg_pts + rr_pts + vol_pts + stop_pts, 2)
+    g = s['grading']
+    grade = 'A' if score >= float(g['a_min']) else ('B' if score >= float(g['b_min']) else 'C')
+    return {'grade': grade, 'score': score,
+            'parts': {'model': model_pts, 'regime': reg_pts, 'rr': rr_pts, 'volume': vol_pts, 'stop': stop_pts}}
 
 
 def _prune(book, now, keep_days=45, keep_closed_per_model=60):
@@ -350,33 +631,78 @@ def _prune(book, now, keep_days=45, keep_closed_per_model=60):
 def prepare(root, paper, lab, state, market, now, contracts_payload=None, settings=None):
     """Возвращает (notifications, report). notifications = [(key, text)] для telegram()."""
     s = settings or load_settings(root)
-    s = dict(s, weighting=dict(DEFAULTS['weighting'], **s.get('weighting', {})))
+    s = dict(s)
+    for k in NESTED:
+        s[k] = _deep(DEFAULTS[k], s.get(k) or {})
     active = set(s['active_models'])
+    paper_only = set(s.get('paper_only_models') or []) - active      # live имеет приоритет над paper
+    low_priority = dict(s.get('low_priority_models') or {})
     ps = state.setdefault('public_signals', {})
-    for k, d in (('sent', {}), ('virtual', {}), ('skip_log', []), ('seen_skips', {})):
+    for k, d in (('sent', {}), ('virtual', {}), ('paper', {}), ('skip_log', []), ('seen_skips', {}),
+                 ('stats', {'days': {}})):
         ps.setdefault(k, d)
     contracts = contract_map(contracts_payload) if contracts_payload else {}
     index = _trade_index(paper, lab)
     day0 = now // DAY_MS * DAY_MS
     day_dt = datetime.fromtimestamp(day0 / 1000, timezone.utc)
     day_key = day_dt.strftime('%Y-%m-%d')
+    dayc = ps['stats'].setdefault('days', {}).setdefault(day_key, {})
+    dayc.setdefault('blocked', {}); dayc.setdefault('sent_by_model', {}); dayc.setdefault('sent_by_grade', {})
+    dayc.setdefault('not_sent_by_grade', {})
+    send_grades = {'A'} if s.get('only_a_signals') else {'A', 'B'}
+    if not s['grading'].get('enabled', True):
+        send_grades = {'A', 'B', 'C'}
 
     # 1) исходы всех отслеживаемых сигналов (отправленных и «виртуальных» моделей на паузе)
     update_outcomes(ps['sent'], index, now)
     update_outcomes(ps['virtual'], index, now)
+    update_outcomes(ps['paper'], index, now)
+    stage = ramp_stage(ps, s)
+    s = apply_ramp(s, stage)                         # дальше везде эффективные риски этапа
+    stage['cap'] = float(s['risk_pct'])
+
+    # 1b) paper-only модели: учитываем каждый зарегистрированный сигнал (БЕЗ фильтра режима BTC; режим сохраняем),
+    #     в Telegram не отправляем, слоты и дневной лимит не расходуем
+    for source in (paper, lab):
+        for t in (source or {}).get('trades', []):
+            if (isinstance(t, dict) and t.get('strategy') in paper_only and t.get('id') not in ps['paper']
+                    and t.get('status') in ('pending', 'open', 'closed')):
+                step_ms = {'15m': 900_000, '30m': 1_800_000, '1h': 3_600_000, '4h': 14_400_000}.get(t.get('frame'))
+                if not step_ms:
+                    continue
+                try:
+                    reg = btc_regime(market, t['signal_open_ms'] + step_ms)
+                    sp = abs(t['stop'] - t['reference_close']) / t['reference_close'] * 100
+                except (KeyError, TypeError, ZeroDivisionError):
+                    continue
+                shock = btc_shock(market, t['signal_open_ms'] + step_ms, s)
+                ap = atr_pct(market, t)
+                ps['paper'][t['id']] = {'ts': now, 'strategy': t['strategy'], 'symbol': t['symbol'],
+                                        'side': t.get('side'), 'regime': reg, 'stop_pct': round(sp, 3),
+                                        'shock': shock or 'NONE', 'atr_pct': round(ap, 3) if ap is not None else None,
+                                        'atr_flag': atr_flag(ap, t.get('frame'), s) or 'OK',
+                                        'signal_open_ms': t['signal_open_ms'], 'paper_only': True}
+                ps['paper'][t['id']].update(cvd_note(t, s))
+    update_outcomes(ps['paper'], index, now)
 
     # 2) раз в сутки UTC (первый запуск после 00:00 UTC) — пересчёт весов
-    sig = json.dumps([s['weighting'], s['risk_pct'], sorted(active)], sort_keys=True)
+    sig = json.dumps([s['weighting'], s['risk_pct'], sorted(active), sorted(paper_only), low_priority,
+                      s.get('promote_min_trades'), s.get('promote_min_pf'), s.get('block_btc_4h_regimes_long'),
+                      s['grading'], s['atr_filter'], s['btc_shock'], stage['name']],
+                     sort_keys=True)
     old = ps.get('weights') or {}
     if s['weighting'].get('enabled', True) and (old.get('day') != day_key or old.get('settings_sig') != sig):
         results = {}
-        for book in (ps['sent'], ps['virtual']):
+        for book in (ps['sent'], ps['virtual'], ps['paper']):
             for v in book.values():
                 if v.get('status') == 'closed':
-                    results.setdefault(v.get('strategy'), []).append({'r': v['r'], 'closed_ms': v['closed_ms']})
+                    results.setdefault(v.get('strategy'), []).append(
+                        {'r': v['r'], 'closed_ms': v['closed_ms'], 'regime': v.get('regime'),
+                         'shock': v.get('shock'), 'atr_flag': v.get('atr_flag')})
         prev = (ps.get('weights') or {}).get('models')
         ps['weights'] = {'day': day_key, 'computed_ms': now, 'settings_sig': sig,
-                         'models': compute_weights(sorted(active), results, prev, now, s)}
+                         'models': compute_weights(sorted(active), results, prev, now, s,
+                                                   paper_models=sorted(paper_only))}
     weights = ps.get('weights')
 
     sent_today = [sid for sid, v in ps['sent'].items() if v.get('ts', 0) >= day0]
@@ -389,6 +715,7 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         if sid in ps['seen_skips']:
             return
         ps['seen_skips'][sid] = now
+        bump(dayc['blocked'], reason_key(reason))
         entry = {'id': sid, 'strategy': row['strategy'], 'reason': reason, 'ts': now}
         ps['skip_log'].append(entry)
         skips.append(entry)
@@ -404,41 +731,62 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                 candidates.append(t)
     candidates.sort(key=lambda t: (t.get('registered_at_ms', 0), t['id']))
 
-    # 3) статические фильтры (режим BTC, минимальный стоп)
+    # 3) статические фильтры: режим BTC 4H, шок BTC, ATR, минимальный стоп; затем грейд
     eligible = []
     for row in candidates:
         if row['id'] in ps['seen_skips']:
             continue
         if halted:
             skip(row, f'DAILY_LOSS_LIMIT_{day_pct:.1f}PCT'); continue
-        step = {'15m': 900_000, '30m': 1_800_000, '1h': 3_600_000, '4h': 14_400_000}[row['frame']]
+        side = row['side'].upper()
+        step = FRAME_MS[row['frame']]
         regime = btc_regime(market, row['signal_open_ms'] + step)
-        blocked = s['block_btc_4h_regimes_short' if row['side'].upper() == 'SHORT' else 'block_btc_4h_regimes_long']
+        blocked = s['block_btc_4h_regimes_short' if side == 'SHORT' else 'block_btc_4h_regimes_long']
         if regime in blocked:
-            skip(row, f'BTC_4H_{regime}_{row["side"].upper()}'); continue
+            skip(row, f'BTC_4H_{regime}_{side}'); continue
+        shock = btc_shock(market, row['signal_open_ms'] + step, s)
+        if (shock == 'DOWN' and side == 'LONG') or (shock == 'UP' and side == 'SHORT'):
+            skip(row, f'BTC_SHOCK_{shock}_{side}'); continue
+        ap = atr_pct(market, row)
+        flag = atr_flag(ap, row['frame'], s)
+        if flag:
+            skip(row, f'ATR_{ap:.2f}PCT_{"BELOW_MIN" if flag == "LOW" else "ABOVE_MAX"}'); continue
         stop_pct = abs(row['stop'] - row['reference_close']) / row['reference_close'] * 100
         if stop_pct < float(s['min_stop_pct']):
             skip(row, f"STOP_{stop_pct:.2f}PCT_BELOW_{s['min_stop_pct']:g}PCT"); continue
-        eligible.append((row, regime))
+        o = model_weight(weights, row['strategy'], s)
+        g = grade_signal(row, regime, o, vol_ratio(market, row), stop_pct, s)
+        eligible.append((row, regime, g))
 
-    # 4) порядок отправки: приоритет, затем больший риск, затем лучший средний R, затем время регистрации
+    # 4) порядок отправки: оригинальные модели впереди low_priority; затем грейд A, затем вес модели
     def rank(item):
         o = model_weight(weights, item[0]['strategy'], s)
-        return (not o.get('priority'), -float(o.get('risk_pct', 0)), -(o.get('avg_r') or 0.0),
+        return (item[0]['strategy'] in low_priority, item[2]['grade'], not o.get('priority'),
+                -float(o.get('risk_pct', 0)), -(o.get('avg_r') or 0.0), -item[2]['score'],
                 item[0].get('registered_at_ms', 0), item[0]['id'])
     eligible.sort(key=rank)
 
     n_today = len(sent_today)
-    for row, regime in eligible:
+    n_low_today = sum(1 for sid in sent_today if ps['sent'][sid].get('strategy') in low_priority)
+    for row, regime, g in eligible:
         o = model_weight(weights, row['strategy'], s)
         if _has_open_duplicate((ps['sent'], ps['virtual']), index, row, now):
             skip(row, 'DUPLICATE_OPEN_TRADE_SAME_SYMBOL_MODEL'); continue
         if o.get('paused'):
             ps['virtual'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
-                                        'risk_pct': 0.0, 'virtual': True}
+                                        'risk_pct': 0.0, 'virtual': True, 'grade': g['grade'], 'score': g['score'],
+                                        'why': 'paused', **cvd_note(row, s)}
             skip(row, 'MODEL_PAUSED_PAPER_TRACKED_ONLY'); continue
+        if g['grade'] not in send_grades:
+            ps['virtual'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
+                                        'risk_pct': 0.0, 'virtual': True, 'grade': g['grade'], 'score': g['score'],
+                                        'why': 'grade', **cvd_note(row, s)}
+            bump(dayc['not_sent_by_grade'], g['grade'])
+            skip(row, f"GRADE_{g['grade']}_NOT_SENT_PAPER_TRACKED"); continue
         if n_today >= int(s['max_signals_per_day']):
             skip(row, f"MAX_SIGNALS_PER_DAY_{s['max_signals_per_day']}"); continue
+        if row['strategy'] in low_priority and n_low_today >= int(s.get('low_priority_max_per_day', 2)):
+            skip(row, f"LOW_PRIORITY_SLOTS_RESERVED_{int(s.get('low_priority_max_per_day', 2))}"); continue
         risk = float(o.get('risk_pct', s['risk_pct']))
         rs = dict(s, risk_pct=risk)
         sizing = size_position(row['reference_close'], row['stop'], row['side'].upper(), rs,
@@ -446,10 +794,16 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         if sizing.get('skip'):
             skip(row, sizing['skip']); continue
         notifications.append(('PUBLIC_SIGNAL:' + row['id'],
-                              format_message(row, sizing, regime, rs, priority=bool(o.get('priority')))))
+                              format_message(row, sizing, regime, rs, priority=bool(o.get('priority')),
+                                             grade=g if s['grading'].get('enabled', True) else None,
+                                             time_exit=time_exit_bars(row['strategy'], s), stage=stage)))
         ps['sent'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
-                                 'notional': round(sizing['notional'], 2), 'risk_pct': round(sizing['real_risk_pct'], 4)}
+                                 'notional': round(sizing['notional'], 2), 'risk_pct': round(sizing['real_risk_pct'], 4),
+                                 'grade': g['grade'], 'score': g['score'], **cvd_note(row, s)}
+        bump(dayc, 'sent'); bump(dayc['sent_by_model'], row['strategy']); bump(dayc['sent_by_grade'], g['grade'])
         n_today += 1
+        if row['strategy'] in low_priority:
+            n_low_today += 1
     halt_key = 'PUBLIC_HALT:' + day_key
     if halted and halt_key not in state.get('notified', {}):
         notifications.append((halt_key,
@@ -461,24 +815,37 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         notifications.append((cap_key,
             f"🧱 Дневной лимит сигналов: {n_today} из {int(s['max_signals_per_day'])} за сутки UTC. "
             'Новые сигналы не отправляются до следующих суток (00:00 UTC = 03:00 МСК).'))
-    # 5) раз в неделю (первый запуск в понедельник UTC) — короткая сводка
+    # 5) статистика: суточный файл + скользящая сводка (ветка state), затем недельная/суточная сводки
+    _prune(ps['sent'], now); _prune(ps['virtual'], now); _prune(ps['paper'], now)
+    summary = build_summary(ps, now, weights)
+    daily = build_daily(ps, day_key, day0)
+    write_stats(root, day_key, daily, summary, keep_days=int(s.get('stats_keep_days', 90)))
     iso = day_dt.isocalendar()
     week_key = f'PUBLIC_WEEKLY:{iso[0]}-W{iso[1]:02d}'
     if (s['weighting'].get('weekly_summary', True) and s['weighting'].get('enabled', True) and day_dt.weekday() == 0
             and weights and week_key not in state.get('notified', {})):
-        notifications.append((week_key, weekly_summary_text(weights)))
+        notifications.append((week_key, weekly_summary_text(weights, summary, stage_line(stage, s))))
+    prev_dt = datetime.fromtimestamp((day0 - DAY_MS) / 1000, timezone.utc)
+    prev_key = prev_dt.strftime('%Y-%m-%d')
+    daily_key = 'PUBLIC_DAILY:' + day_key
+    if (s.get('daily_report_telegram') and daily_key not in state.get('notified', {})
+            and prev_key in ps['stats']['days']):
+        notifications.append((daily_key, daily_text(build_daily(ps, prev_key, day0 - DAY_MS))))
     # чистка
     cutoff = now - 3 * DAY_MS
     ps['seen_skips'] = {k: v for k, v in ps['seen_skips'].items() if v >= cutoff}
-    _prune(ps['sent'], now); _prune(ps['virtual'], now)
+    keep_days = sorted(ps['stats']['days'])[-int(s.get('stats_keep_days', 90)):]
+    ps['stats']['days'] = {k: ps['stats']['days'][k] for k in keep_days}
     ps['skip_log'] = ps['skip_log'][-300:]
-    report = {'generated_ms': now, 'active_models': sorted(active),
-              'settings': {k: s[k] for k in DEFAULTS if k != 'active_models'},
+    report = {'generated_ms': now, 'active_models': sorted(active), 'paper_only_models': sorted(paper_only),
+              'settings': {k: s[k] for k in DEFAULTS if k not in ('active_models',)},
               'weights': weights,
               'signals_this_run': len([n for n in notifications if n[0].startswith('PUBLIC_SIGNAL:')]),
               'signals_sent_today_utc': n_today, 'day_realized_r': round(day_r, 3),
               'day_closed_trades': day_closed, 'day_result_pct_of_deposit': round(day_pct, 2),
-              'halted': halted, 'skips_this_run': skips, 'live_orders': False}
+              'halted': halted, 'skips_this_run': skips, 'live_orders': False,
+              'cvd': CVD_PROVIDER.summary() if CVD_PROVIDER else None,
+              'risk_stage': dict(stage)}
     try:
         dest = Path(root) / 'public_signals_latest.json'
         tmp = dest.with_suffix('.tmp')

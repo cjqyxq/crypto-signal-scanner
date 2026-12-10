@@ -126,9 +126,12 @@ HOLDS={'CLAUDE_SHORT_4H_RESTORED':30,'KASKAD_SHORT_1H':12,
        'OI_SHORT_SQUEEZE_PROXY_LONG_1H':12,
        'WEAK_BREAKDOWN_RAW_SHORT_4H_PAPER':18,
        'WEAK_BREAKDOWN_ALT_TREND_SHORT_4H_PAPER':18,
-       'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER':18}
+       'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER':18,
+       'VP_SUPPORT_LONG_1H':12,'OVERSOLD_HL_BREAK_LONG_1H':12,'CVD_DIVERGENCE_REV_1H':12}
 HOLDS.update(ALIAS_HOLDS)
 FINAL={'closed','invalid','unverifiable'}
+# PUBLIC: scanner.py ставит 'time_exit' (выход по времени); по умолчанию прежнее значение 'timeout'
+TIME_EXIT_REASON='timeout'
 
 def _registration_result(audit, reason, accepted=False):
     if audit is not None:
@@ -171,7 +174,7 @@ def register(journal, c, *, audit=None):
         earliest_entry=t+step
         entry_policy='LEGACY_NEXT_OPEN_UNOBSERVED'
     # No overlapping virtual positions for the same experimental model/coin.
-    if c['strategy'].startswith(('WATCH_', 'LEADER_', 'BOUNCE_', 'MTF_', 'SWEEP_', 'BREAK_', 'ROLLING_', 'BB_', 'EMA_', 'FAILED_', 'OI_', 'WEAK_BREAKDOWN_', 'SMC_', 'SMR_', 'BULL_REV_V1_', 'BULL_TREND_V1_')) and any(
+    if c['strategy'].startswith(('WATCH_', 'LEADER_', 'BOUNCE_', 'MTF_', 'SWEEP_', 'BREAK_', 'ROLLING_', 'BB_', 'EMA_', 'FAILED_', 'OI_', 'WEAK_BREAKDOWN_', 'SMC_', 'SMR_', 'BULL_REV_V1_', 'BULL_TREND_V1_', 'VP_', 'OVERSOLD_', 'CVD_')) and any(
         x['symbol']==c['symbol'] and x['strategy']==c['strategy']
         and x['status'] in ('pending','open') for x in rows):return _registration_result(audit, 'ACTIVE_SAME_MODEL_SYMBOL')
     record={'id':key,'symbol':c['symbol'],'frame':c['frame'],
@@ -288,7 +291,7 @@ def advance(journal,market):
                 _close(r,b,raw,'both_stop_first' if take_hit else 'stop');break
             if take_hit:_close(r,b,r['take'],'take');break
             if r['bars_held']>=HOLDS[r['strategy']]:
-                _close(r,b,b['c'],'timeout');break
+                _close(r,b,b['c'],TIME_EXIT_REASON);break
 
 def summary(journal):
     grouped=defaultdict(list)
