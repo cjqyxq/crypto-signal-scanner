@@ -1,5 +1,6 @@
 """CVD-прокси: метрики, провайдер с фолбэком, аннотации (не блокируют), paper-модель CVD_DIVERGENCE_REV_1H."""
 import tempfile
+import json
 import unittest
 from unittest import mock
 
@@ -9,7 +10,7 @@ import public_signals as ps
 H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'))   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False)   # тесты по умолчанию — полный этап
 CFG = S['cvd']
 T0 = NOW - 100 * H
 
@@ -219,6 +220,33 @@ class AnnotationTests(unittest.TestCase):
         self.assertEqual(rec['cvd_agree'], 'DISAGREE')
         self.assertEqual(st['public_signals']['sent'], {})
         self.assertIn('CVD_DIVERGENCE_REV_1H', ps.load_settings('.')['paper_only_models'])
+
+    def run_prepare_funding(self, rows, funding, enforce=False, regime='DOWNTREND'):
+        state = {'notified': {}}
+        s = dict(S, funding_filter=dict(S['funding_filter'], enforce_live=enforce))
+        with mock.patch.object(ps, 'btc_regime', return_value=regime), mock.patch.object(ps, 'FUNDING', funding):
+            out = ps.prepare(tempfile.mkdtemp(), {'trades': rows}, {'trades': []}, state, {}, NOW, None, s)
+        return out, state
+
+    def test_funding_annotated_on_live_and_paper_not_blocking_by_default(self):
+        r = row()                                  # SHORT, funding отрицательный -> FAIL, но отправляется
+        (notes, rep), st = self.run_prepare_funding([r], {r['symbol']: {'pct8h': -0.02}})
+        self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)
+        rec = st['public_signals']['sent'][r['id']]
+        self.assertEqual((rec['funding_pass'], rec['funding_pct8h']), ('FAIL', -0.02))
+        p = row(strategy='CVD_DIVERGENCE_REV_1H', side='LONG', symbol='PPP', stop=97.0, take=106.0)
+        (notes, rep), st = self.run_prepare_funding([p], {'PPP': {'pct8h': 0.09}}, regime='UPTREND')
+        self.assertEqual(st['public_signals']['paper'][p['id']]['funding_pass'], 'FAIL')
+        self.assertEqual(notes, [])
+
+    def test_enforce_live_blocks_only_live_models(self):
+        r = row()
+        (notes, rep), st = self.run_prepare_funding([r], {r['symbol']: {'pct8h': -0.02}}, enforce=True)
+        self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')], [])
+        self.assertIn('FUNDING_FAIL_SHORT', json.dumps(rep['skips_this_run']))
+        p = row(strategy='CVD_DIVERGENCE_REV_1H', side='LONG', symbol='PPP', stop=97.0, take=106.0)
+        (notes, rep), st = self.run_prepare_funding([p], {'PPP': {'pct8h': 0.09}}, enforce=True, regime='UPTREND')
+        self.assertIn(p['id'], st['public_signals']['paper'])         # paper не блокируется
 
 
 if __name__ == '__main__':

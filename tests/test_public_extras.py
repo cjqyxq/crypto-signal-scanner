@@ -12,7 +12,7 @@ import public_stats as pst
 H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'))   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False)   # тесты по умолчанию — полный этап
 SHORT1 = 'OI_PRICE_EXPANSION_PROXY_SHORT_1H'
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 LONG = 'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'
@@ -305,7 +305,7 @@ class StatsTests(Base):
         g = pst._group(list(book.values()), 'exit_reason')
         self.assertEqual(g['time_exit']['n'], 1)
 
-    def test_daily_report_off_by_default_and_on_when_enabled(self):
+    def test_daily_report_toggle_by_setting(self):
         root = tempfile.mkdtemp()
         prev = ps.datetime.fromtimestamp((NOW - DAY) / 1000, ps.timezone.utc).strftime('%Y-%m-%d')
         state = {'notified': {}, 'public_signals': {'stats': {'days': {prev: {
@@ -319,12 +319,12 @@ class StatsTests(Base):
 
 
 class RiskScaleTests(Base):
-    """Риск до 2%: веса 2 / 1.5 / 1, low-priority 1%, дневной лимит −4%."""
+    """Риск до 2%: веса 2 / 1.5 / 1, low-priority 1%, дневной лимит −6.7% (защита −2%/−3%)."""
 
     def test_new_risk_constants(self):
         s = ps.load_settings('/nonexistent')
         w = s['weighting']
-        self.assertEqual((s['risk_pct'], s['daily_loss_limit_pct'], s['max_signals_per_day'], s['max_leverage']), (2.0, 4.0, 4, 5))
+        self.assertEqual((s['risk_pct'], s['daily_loss_limit_pct'], s['max_signals_per_day'], s['max_leverage']), (2.0, 6.7, 4, 5))
         self.assertEqual((w['priority_risk_pct'], w['positive_risk_pct'], w['nonpositive_risk_pct']), (2.0, 1.5, 1.0))
         self.assertEqual(s['low_priority_models'], {VWAP: 1.0, WEAK: 1.0})
         w0 = ps.compute_weights([SHORT1, SHORT2, LONG, VWAP, WEAK], {}, None, NOW, s)
@@ -343,20 +343,21 @@ class RiskScaleTests(Base):
         self.assertAlmostEqual(z['notional'], 50.0, places=1)       # 1.6 / (3% + 0.2%)
         self.assertLessEqual(z['notional'], 400)
 
-    def test_daily_halt_at_minus_4pct_not_3(self):
+    def test_daily_halt_at_minus_6_7pct(self):
         def sent(n):
             return {f'x{i}': {'ts': NOW - H, 'strategy': SHORT2, 'symbol': f'X{i}', 'status': 'closed', 'r': -1.0,
                               'closed_ms': NOW - H, 'risk_pct': 2.0} for i in range(n)}
-        for n, halted in ((1, False), (2, True)):                    # −2% — ещё можно, −4% — стоп
+        # −2% — ещё можно (риск ×0.5), −4% — защита (стоп, но не жёсткий лимит), −8% — жёсткий лимит −6.7%
+        for n, halted, sent_n in ((1, False, 1), (2, False, 0), (3, False, 0), (4, True, 0)):
             st = {'notified': {}, 'public_signals': {'sent': sent(n), 'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
             (notes, rep), st = self.run_prepare([row(symbol='NEW')], state=st)
-            self.assertEqual(rep['halted'], halted)
-            self.assertEqual(len(self.sig(notes)), 0 if halted else 1)
+            self.assertEqual(rep['halted'], halted, n)
+            self.assertEqual(len(self.sig(notes)), sent_n, n)
 
 
 class RampTests(Base):
     """Разгон риска: пока закрытых live-сигналов < 10 — риск и веса ×0.5 (макс. 1%), затем 2%."""
-    RAMP = dict(ps.DEFAULTS)                       # force_stage=None -> автоматический выбор
+    RAMP = dict(ps.DEFAULTS, daily_report_telegram=False)                       # force_stage=None -> автоматический выбор
 
     def sent_closed(self, n, r=1.0, risk=1.0):
         return {f'c{i}': {'ts': NOW - 3 * DAY, 'strategy': SHORT2, 'symbol': f'C{i}', 'status': 'closed', 'r': r,
@@ -439,8 +440,8 @@ class RampTests(Base):
         (notes, rep), st = self.run_prepare([row()], state=self.state(0), settings=s)
         self.assertIn('Риск: $1.60 (2.00% от $80)', notes[0][1])
 
-    def test_daily_loss_limit_is_4pct_in_both_stages(self):
-        for n_closed, risk, losses, halted in ((3, 1.0, 4, True), (3, 1.0, 3, False), (12, 2.0, 2, True), (12, 2.0, 1, False)):
+    def test_daily_loss_limit_is_6_7pct_in_both_stages(self):
+        for n_closed, risk, losses, halted in ((3, 1.0, 7, True), (3, 1.0, 6, False), (12, 2.0, 4, True), (12, 2.0, 3, False)):
             st = self.state(n_closed)
             for i in range(losses):
                 st['public_signals']['sent'][f'today{i}'] = {'ts': NOW - H, 'strategy': SHORT2, 'symbol': f'T{i}',

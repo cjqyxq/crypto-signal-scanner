@@ -6,7 +6,7 @@ import public_signals as ps
 H = 3_600_000
 H4 = 4 * H
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H if (DAY := ps.DAY_MS) else 0
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'))   # тесты по умолчанию — полный этап
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False)   # тесты по умолчанию — полный этап
 
 
 def row(strategy='OI_PRICE_EXPANSION_PROXY_SHORT_1H', ref=100.0, stop=103.0, take=94.0, symbol='DOGE', rid=None,
@@ -173,7 +173,7 @@ class PrepareTests(unittest.TestCase):
     def test_default_cap_is_four_with_single_notice(self):
         s0 = ps.load_settings('/nonexistent')
         self.assertEqual((s0['max_signals_per_day'], s0['daily_loss_limit_pct'], s0['risk_pct'], s0['max_leverage']),
-                         (4, 4.0, 2.0, 5))
+                         (4, 6.7, 2.0, 5))
         rows = [row(rid=f'r{i}', symbol=f'C{i}') for i in range(8)]
         (notes, rep), st = self.run_prepare(rows)
         sig = [k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')]
@@ -199,8 +199,8 @@ class PrepareTests(unittest.TestCase):
     def test_daily_loss_guard_halts_and_notifies_once(self):
         day0 = NOW // ps.DAY_MS * ps.DAY_MS
         closed = [{'id': f'old{i}', 'status': 'closed', 'net_r': -1.05, 'exit_ms': day0 + H, 'strategy': 'x'}
-                  for i in range(3)]               # -3.15R * 1% = -3.15% <= -3%
-        state = {'notified': {}, 'public_signals': {'sent': {f'old{i}': {'ts': day0 + 1} for i in range(3)},
+                  for i in range(4)]               # −4.2R × 2% = −8.4% <= −6.7%
+        state = {'notified': {}, 'public_signals': {'sent': {f'old{i}': {'ts': day0 + 1} for i in range(4)},
                                                     'skip_log': [], 'seen_skips': {}}}
         (notes, rep), st = self.run_prepare([row(rid='new1')], state=state, paper_extra=closed,
                                             settings=dict(S, max_signals_per_day=10))
