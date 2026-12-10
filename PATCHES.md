@@ -73,3 +73,15 @@
 - Временный override `protection.disabled_until` (до 2026-12-11T00:00Z отключены все стопы по дневному убытку, затем включаются сами).
 - Портфель BingX: `portfolio.py`, расширение `bingx_account.snapshot` (positions/trades), раздел «Портфель» в отчёте, уведомления о закрытии (`PRIVATE:PFCLOSE:`), `tests/test_portfolio.py`.
 
+
+## t38u–t42u
+- Новые файлы: `cvd_trades.py` (короткий поток: 1m taker-buy klines → aggTrades → BingX trades), `filters4h.py` (EMA50/200, RSI14, Supertrend), `liquidations.py` (алерты OKX/OI + кандидаты LIQ_*), `news_impulse.py` (NEWS_IMPULSE_15M).
+- `cvd_flow.py`: `annotate_scales` (cvd4h/24h/1h), `Provider.flow`; `public_signals.py`: `flags_note`/`note(row, s, market)`, `flags_line`, `majors_state`, `time_exit_alerts`, `rank_models`, `whatif_lines`, `loss_reasons`/`review_notes`/`failure_counts`, `leverage_max`/`pick_leverage`/`mmr_for`, `sizing_line`/`leverage_line`; `public_stats.whatif`.
+- `scanner.py`: хуки news_impulse (в цикле по символам), ликвидации (запрос до цикла, кандидаты после), печать источников CVD и ликвидаций; `paper_journal.py`: HOLDS=8 для новых paper-моделей, префиксы NEWS_/LIQ_.
+- Настройки: `majors_only`, `ranking`, `liquidations`, `news_impulse`, `review`, `leverage`, `filters4h`, `time_exit_alert`, `cvd.*` (short_flow…).
+
+## t43u–t44u
+- `exit_sim.py` (новый): симуляция режимов выхода plain / partial_be / pyramiding по свечам журнала; `adds_plan` (инвариант суммарного риска).
+- `public_signals.py`: `exit_mode`, `partial_be`, `pyramiding`, `streak_boost`; `account_modes` (учётный R закрытых сигналов), `exit_plan_lines`, `pyramid_plan`, `exit_alerts`, `exit_modes_summary`, `win_streak`/`streak_info`/`boosted_risk`.
+- Учётный `r` записей `sent`/`virtual` теперь по `exit_mode` (partial_be): влияет на адаптивные веса, суточный/защитный учёт; исходные R сохраняются в `r_plain`.
+- Тесты: `tests/test_t43_t44.py`.
