@@ -13,7 +13,10 @@
     "CVD_DIVERGENCE_REV_1H",
     "BREAKOUT_OI_VOL_4H",
     "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H",
-    "OI_PRICE_EXPANSION_REAL_OI_LONG_1H"
+    "OI_PRICE_EXPANSION_REAL_OI_LONG_1H",
+    "NEWS_IMPULSE_15M",
+    "LIQ_CONTINUATION_15M",
+    "LIQ_REVERSAL_15M"
   ],
   "low_priority_models": {
     "ROLLING_VWAP_REV_SHORT_15M": 1.0,
@@ -57,7 +60,11 @@
       "1h": 24,
       "4h": 12
     },
-    "bars_by_model": {}
+    "bars_by_model": {
+      "NEWS_IMPULSE_15M": 8,
+      "LIQ_CONTINUATION_15M": 8,
+      "LIQ_REVERSAL_15M": 8
+    }
   },
   "cvd": {
     "enabled": true,
@@ -68,7 +75,12 @@
     "time_budget_s": 60,
     "timeout_s": 8,
     "bars": 200,
-    "scan_symbols_max": 12
+    "scan_symbols_max": 12,
+    "short_flow": true,
+    "short_minutes": 60,
+    "agg_max_requests": 24,
+    "agg_max_pages": 6,
+    "agg_time_budget_s": 40
   },
   "risk_ramp": {
     "enabled": true,
@@ -155,6 +167,103 @@
     "stop_at_pct": 3.0,
     "disabled_until": "2026-12-11T00:00:00Z"
   },
+  "majors_only": {
+    "manual": false,
+    "auto": true,
+    "symbols": [
+      "BTC-USDT",
+      "ETH-USDT",
+      "SOL-USDT"
+    ],
+    "auto_on_shock": true,
+    "auto_on_protection": true
+  },
+  "ranking": {
+    "enabled": true,
+    "min_trades": 10,
+    "disable_pf": 0.9,
+    "disable_min_trades": 15,
+    "boost_pf": 1.3
+  },
+  "liquidations": {
+    "enabled": true,
+    "models": true,
+    "window_min": 15,
+    "max_per_day": 2,
+    "cooldown_hours": 1,
+    "symbols": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "XRP",
+      "DOGE",
+      "BNB",
+      "LINK",
+      "AVAX"
+    ],
+    "dominance": 0.6,
+    "model_dominance": 0.65,
+    "thresholds_usd": {
+      "BTC": 2000000,
+      "ETH": 1500000,
+      "SOL": 800000
+    },
+    "default_threshold_usd": 400000,
+    "total_threshold_usd": 4000000,
+    "oi_drop_pct": 1.5,
+    "oi_price_pct": 1.0
+  },
+  "news_impulse": {
+    "enabled": true,
+    "majors_pct": 2.0,
+    "alts_pct": 4.0,
+    "atr_mult": 2.0,
+    "min_abs_pct": 1.5,
+    "vol_ratio": 3.0,
+    "min_retrace": 0.38,
+    "max_retrace": 0.5,
+    "max_pullback_bars": 4,
+    "stop_mode": "low",
+    "rr": 2.0,
+    "oi_required_if_available": true,
+    "min_stop_pct": 0.3,
+    "max_stop_pct": 20.0
+  },
+  "review": {
+    "enabled": true,
+    "min_loss_r": 0.3
+  },
+  "exit_mode": "partial_be",
+  "partial_be": {
+    "fraction": 0.5,
+    "trigger_r": 1.0
+  },
+  "pyramiding": {
+    "add_risk_fraction": 0.5,
+    "max_adds": 2,
+    "fit_to_cap": true,
+    "min_add_fraction": 0.05,
+    "max_total_risk_pct": {
+      "full": 2.5,
+      "ramp": 1.25
+    },
+    "no_adds_day_pct": 2.0
+  },
+  "streak_boost": {
+    "enabled": true,
+    "wins": 3,
+    "factor": 1.5,
+    "max_risk_pct": 2.5,
+    "neutral_abs_r": 0.1,
+    "lookback": 30
+  },
+  "time_exit_alert": true,
+  "filters4h": {
+    "rsi_long_max": 75,
+    "rsi_short_min": 25,
+    "st_period": 10,
+    "st_mult": 3.0
+  },
   "daily_report_telegram": true,
   "report_every_days": 1,
   "stats_keep_days": 90,
@@ -164,6 +273,26 @@
   "leverages_shown": [
     5
   ],
+  "leverage": {
+    "max_by_grade": {
+      "A": 10,
+      "B": 5,
+      "C": 5
+    },
+    "steps": [
+      10,
+      8,
+      6,
+      5,
+      4,
+      3,
+      2,
+      1
+    ],
+    "maint_margin_rate": 0.005,
+    "mmr_by_symbol": {},
+    "liq_buffer_pct": 1.5
+  },
   "max_leverage": 5,
   "min_capped_risk_fraction": 0.5,
   "min_stop_pct": 2.0,

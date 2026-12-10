@@ -24,7 +24,7 @@ from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
 import bingx_account  # PUBLIC: read-only аккаунт
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
-import deriv_data, deriv_models, momentum_ls  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
+import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
 from oi_research import CORE as OI_CORE, parse as oi_parse, record as oi_record, evaluate as oi_evaluate
@@ -472,6 +472,13 @@ def main():
     except Exception as e:
         print('momentum_ls: error ('+type(e).__name__+')')
     print(f'deriv+momentum seconds={time.time()-_t_deriv:.0f}')
+    _liq_notes,_liq_info,_liq_cands=[],{},0
+    try:
+        _t_liq=time.time()
+        _liq_notes,_liq_info=liquidations.run(state,marketdata,int(time.time()*1000),_pub_settings['liquidations'])
+        print(f'liquidations fetch seconds={time.time()-_t_liq:.0f}')
+    except Exception as e:
+        print('liquidations: error ('+type(e).__name__+')')
     for sym in scan_symbols:
         fresh,diagnostics=research_probe_candidates(sym,marketdata)
         additional,extra_diagnostics=extra_probe_candidates(sym,marketdata,research_make_candidate)
@@ -494,6 +501,11 @@ def main():
                 fresh.extend(_rs+_bs); diagnostics.update(_rd); diagnostics.update(_bd)
             except Exception as e:
                 diagnostics.update({n:'ERROR_'+type(e).__name__ for n in deriv_models.NAMES})
+        try:
+            _ni,_nd=news_impulse.candidates(sym,marketdata,state.get('oi_series'),_pub_settings.get('news_impulse'))
+            fresh.extend(_ni); diagnostics.update(_nd)
+        except Exception as e:
+            diagnostics[news_impulse.NAME]='ERROR_'+type(e).__name__
         if sym in cvd_symbols and cvd_flow.NAME in PUBLIC_ACTIVE:
             cvd_setups,cvd_diagnostics=cvd_flow.latest(sym,marketdata,cvd_provider)
             fresh.extend(cvd_setups)
@@ -523,6 +535,12 @@ def main():
             if name in DISABLED_STRATEGIES:
                 diagnostic=quarantine_status(name)
             probe_diagnostics.setdefault(name,[]).append(diagnostic)
+    try:
+        _lc,_ld=liquidations.candidates(state,marketdata,_pub_settings['liquidations'])
+        probe_candidates.extend(_lc); _liq_cands=len(_lc)
+        for _n,_d in _ld.items():probe_diagnostics.setdefault(_n,[]).append(_d)
+    except Exception as e:
+        print('liquidations candidates: error ('+type(e).__name__+')')
     # Evaluate previously sampled OI at the last completed hourly close.
     # Today's API response must NEVER be retroactively applied to older bars.
     oi_info={'status':'POINT_IN_TIME_PAPER_RESEARCH','sampled':0,'errors':[],
@@ -1069,6 +1087,16 @@ def main():
     notifications,public_signals_report=public_signals.prepare(
         ROOT,paper_state,lab_for_profit,state,marketdata,int(time.time()*1000),
         contracts_payload=contracts)
+    try:
+        notifications.extend(_liq_notes)
+        print(f"liquidations: source={_liq_info.get('source')} coins_ok={_liq_info.get('coins_ok')}/{_liq_info.get('checked')} alerts={len(_liq_notes)} errors={_liq_info.get('errors')} model_candidates={_liq_cands}")
+    except Exception as e:
+        print('liquidations: error ('+type(e).__name__+')')
+    try:
+        _cs=cvd_provider.summary()
+        print(f"cvd: klines_source={_cs.get('source')} ok={_cs.get('ok')}/{_cs.get('fetches')} errors={_cs.get('errors')}; trades={_cs.get('trades')}")
+    except Exception as e:
+        print('cvd: summary error ('+type(e).__name__+')')
     for key,msg in notifications:
         # Block raw entry alerts when the candidate is research-only.
         if key in regime_blocked_ids:

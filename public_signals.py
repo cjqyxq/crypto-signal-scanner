@@ -22,6 +22,8 @@ from pathlib import Path
 from market_regime_gate import _asof_4h
 import cvd_flow
 import deriv_data
+import exit_sim
+import filters4h
 import momentum_ls
 import portfolio
 from public_stats import (bump, reason_key, build_daily, build_summary, write_stats, daily_text, pf_stats)
@@ -34,7 +36,8 @@ DEFAULTS = {
                       'ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER'],
     # только бумажный учёт и недельная сводка; в Telegram НЕ отправляются, слоты и дневной лимит не расходуют
     'paper_only_models': ['VP_SUPPORT_LONG_1H', 'OVERSOLD_HL_BREAK_LONG_1H', 'CVD_DIVERGENCE_REV_1H',
-                          'BREAKOUT_OI_VOL_4H', 'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H', 'OI_PRICE_EXPANSION_REAL_OI_LONG_1H'],
+                          'BREAKOUT_OI_VOL_4H', 'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H', 'OI_PRICE_EXPANSION_REAL_OI_LONG_1H',
+                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M'],
     # live-модели с жёстким потолком риска и низшим приоритетом (оригинальные три всегда первыми)
     'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 1.0, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0},
     'low_priority_max_per_day': 2,       # из max_signals_per_day им доступно не больше стольких слотов
@@ -49,10 +52,12 @@ DEFAULTS = {
     # фильтр волатильности: ATR14 в % от цены на ТФ модели
     'atr_filter': {'enabled': True, 'bounds_pct': {'15m': [0.25, 2.5], '1h': [0.5, 5.0], '4h': [1.0, 10.0]}},
     # выход по времени: через N свечей ТФ модели позиция закрывается по close (reason 'time_exit')
-    'time_exit': {'enabled': True, 'bars': {'15m': 48, '1h': 24, '4h': 12}, 'bars_by_model': {}},
+    'time_exit': {'enabled': True, 'bars': {'15m': 48, '1h': 24, '4h': 12},
+                  'bars_by_model': {'NEWS_IMPULSE_15M': 8, 'LIQ_CONTINUATION_15M': 8, 'LIQ_REVERSAL_15M': 8}},
     # CVD-прокси (только paper/аннотации): taker-buy klines Binance; сигналы НЕ блокирует
     'cvd': {'enabled': True, 'window_hours': 12, 'min_price_move_pct': 0.3, 'min_slope': 0.03,
-            'max_fetches_per_run': 40, 'time_budget_s': 60, 'timeout_s': 8, 'bars': 200, 'scan_symbols_max': 12},
+            'max_fetches_per_run': 40, 'time_budget_s': 60, 'timeout_s': 8, 'bars': 200, 'scan_symbols_max': 12,
+            'short_flow': True, 'short_minutes': 60, 'agg_max_requests': 24, 'agg_max_pages': 6, 'agg_time_budget_s': 40},
     # разгон риска: пока закрытых live-сигналов < trades_threshold — риск и веса × factor (макс. 1%), дальше полный (2%)
     'risk_ramp': {'enabled': True, 'trades_threshold': 10, 'factor': 0.5, 'force_stage': None, 'offset': 0},
     # READ-ONLY доступ к аккаунту BingX (секреты BINGX_API_KEY / BINGX_SECRET_KEY): эквити для размера, реальные
@@ -80,6 +85,25 @@ DEFAULTS = {
                    # временное отключение ВСЕХ стопов по дневному убытку (−2% ×0.5, −3% пауза, жёсткий −6.7%) до указанного момента UTC;
                    # после него защита включается сама. null/'' — без отключения.
                    'disabled_until': '2026-12-11T00:00:00Z'},
+    'majors_only': {'manual': False, 'auto': True, 'symbols': ['BTC-USDT', 'ETH-USDT', 'SOL-USDT'],
+                    'auto_on_shock': True, 'auto_on_protection': True},
+    'ranking': {'enabled': True, 'min_trades': 10, 'disable_pf': 0.9, 'disable_min_trades': 15, 'boost_pf': 1.3},
+    'liquidations': {'enabled': True, 'models': True, 'window_min': 15, 'max_per_day': 2, 'cooldown_hours': 1,
+                     'symbols': ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'LINK', 'AVAX'], 'dominance': 0.6, 'model_dominance': 0.65,
+                     'thresholds_usd': {'BTC': 2000000, 'ETH': 1500000, 'SOL': 800000}, 'default_threshold_usd': 400000,
+                     'total_threshold_usd': 4000000, 'oi_drop_pct': 1.5, 'oi_price_pct': 1.0},
+    'news_impulse': {'enabled': True, 'majors_pct': 2.0, 'alts_pct': 4.0, 'atr_mult': 2.0, 'min_abs_pct': 1.5, 'vol_ratio': 3.0,
+                     'min_retrace': 0.38, 'max_retrace': 0.50, 'max_pullback_bars': 4, 'stop_mode': 'low', 'rr': 2.0,
+                     'oi_required_if_available': True, 'min_stop_pct': 0.3, 'max_stop_pct': 20.0},
+    'review': {'enabled': True, 'min_loss_r': 0.3},
+    # режим выхода: 'partial_be' (live по умолчанию: 50% на +1R, стоп в БУ) | 'pyramiding' (только грейд A) | 'plain'
+    'exit_mode': 'partial_be',
+    'partial_be': {'fraction': 0.5, 'trigger_r': 1.0},
+    'pyramiding': {'add_risk_fraction': 0.5, 'max_adds': 2, 'fit_to_cap': True, 'min_add_fraction': 0.05,
+                   'max_total_risk_pct': {'full': 2.5, 'ramp': 1.25}, 'no_adds_day_pct': 2.0},
+    'streak_boost': {'enabled': True, 'wins': 3, 'factor': 1.5, 'max_risk_pct': 2.5, 'neutral_abs_r': 0.1, 'lookback': 30},
+    'time_exit_alert': True,
+    'filters4h': {'rsi_long_max': 75, 'rsi_short_min': 25, 'st_period': 10, 'st_mult': 3.0},
     'daily_report_telegram': True,       # одна короткая сводка в первом запуске после 00:00 UTC (только Telegram)
     'report_every_days': 1,              # 1 = каждые сутки, 2 = раз в двое суток
     'stats_keep_days': 90,
@@ -87,6 +111,8 @@ DEFAULTS = {
     'risk_pct': 2.0,                 # максимум риска на сделку, % депозита
     'cost_pct': 0.2,
     'leverages_shown': [5],
+    'leverage': {'max_by_grade': {'A': 10, 'B': 5, 'C': 5}, 'steps': [10, 8, 6, 5, 4, 3, 2, 1], 'maint_margin_rate': 0.005,
+                 'mmr_by_symbol': {}, 'liq_buffer_pct': 1.5},
     'max_leverage': 5,
     'min_capped_risk_fraction': 0.5,  # при ограничении плечом: если реальный риск < 50% плана — сигнал пропускается
     'min_stop_pct': 2.0,
@@ -111,7 +137,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost')
 
 
 def _deep(base, over):
@@ -194,6 +220,33 @@ def fmt(x):
     return f'{x:.8g}'
 
 
+def leverage_max(s, grade):
+    """Максимальное плечо для грейда (A=10×, B/C=5× по умолчанию); без грейда — общий max_leverage."""
+    m = (s.get('leverage') or {}).get('max_by_grade') or {}
+    return float(m.get(grade, s['max_leverage'])) if grade else float(s['max_leverage'])
+
+
+def mmr_for(symbol, contract, cfg):
+    """Ставка поддерживающей маржи: из данных контракта BingX (если есть), иначе настройка по символу, иначе общая (0.5%)."""
+    for v in ((contract or {}).get('mmr'), (cfg.get('mmr_by_symbol') or {}).get(symbol), cfg.get('maint_margin_rate')):
+        if isinstance(v, (int, float)) and 0 < v < 0.5:
+            return float(v)
+    return 0.005
+
+
+def pick_leverage(stop_frac, max_lev, mmr, cfg):
+    """Самое большое плечо <= max_lev, при котором расстояние до ликвидации (изолированная маржа) >= стоп + буфер.
+    Ликвидация ≈ вход × (1 ∓ (1/L − mmr)). -> (плечо, расстояние до ликвидации в долях, шаги вниз)."""
+    buf = float(cfg.get('liq_buffer_pct', 1.5)) / 100
+    steps = sorted({float(x) for x in cfg.get('steps') or [10, 8, 6, 5, 4, 3, 2, 1] if 0 < float(x) <= max_lev} | {float(max_lev)}, reverse=True)
+    for lv in steps:
+        dist = 1 / lv - mmr
+        if dist >= stop_frac + buf:
+            return lv, dist, steps.index(lv)
+    lv = 1.0
+    return lv, 1 / lv - mmr, len(steps)
+
+
 def size_position(entry, stop, side, settings, contract=None):
     """Размер позиции. Возвращает dict; ключ 'skip' заполнен, если открывать нельзя."""
     if not all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in (entry, stop)):
@@ -206,7 +259,10 @@ def size_position(entry, stop, side, settings, contract=None):
     risk_usd = deposit * risk_pct / 100
     notional = risk_usd / (stop_frac + cost)
     needed_lev = notional / deposit
-    max_notional = deposit * float(settings['max_leverage'])
+    lcfg = settings.get('leverage') or DEFAULTS['leverage']
+    mmr = mmr_for(settings.get('_symbol'), contract, lcfg)
+    lev, liq_dist, stepped = pick_leverage(stop_frac, float(settings['max_leverage']), mmr, lcfg)
+    max_notional = deposit * lev
     capped = notional > max_notional
     if capped:                      # позиция ограничена максимальным плечом (реальный риск станет меньше плана)
         notional = max_notional
@@ -233,9 +289,12 @@ def size_position(entry, stop, side, settings, contract=None):
     return {'skip': None, 'stop_pct': stop_frac * 100, 'risk_usd': risk_usd, 'real_risk_usd': real_risk,
             'real_risk_pct': real_risk / deposit * 100, 'capped': capped,
             'notional': notional, 'qty': qty, 'needed_leverage': needed_lev,
-            'margins': {int(lv): notional / lv for lv in settings['leverages_shown']},
+            'margins': {int(lev): notional / lev},
+            'leverage': lev, 'lev_max': float(settings['max_leverage']), 'lev_stepped': stepped, 'mmr': mmr,
+            'margin': notional / lev, 'liq_dist_pct': liq_dist * 100,
+            'liq_price': entry * (1 - liq_dist) if side == 'LONG' else entry * (1 + liq_dist),
             'notes': note,
-            'warn_leverage': [int(lv) for lv in settings['leverages_shown'] if notional / lv > deposit]}
+            'warn_leverage': [int(lev)] if notional / lev > deposit else []}
 
 
 def btc_regime(market, signal_close_ms):
@@ -245,8 +304,52 @@ def btc_regime(market, signal_close_ms):
         return 'UNKNOWN'
 
 
+ARROW = {'UP': '↑', 'DOWN': '↓', 'FLAT': '→'}
+
+
+def flags_line(fl):
+    """Строки с аннотациями для Telegram (коротко): 4H-фильтры и CVD/funding/шок. Пусто, если данных нет."""
+    if not fl:
+        return []
+    out = []
+    l4 = filters4h.line(fl)
+    if l4:
+        out.append(l4)
+    parts = []
+    if fl.get('cvd4h_dir'):
+        a = fl.get('cvd4h_agree')
+        parts.append(f"CVD 4ч {ARROW.get(fl['cvd4h_dir'], '')} " + {'AGREE': 'совпадает', 'DISAGREE': '⚠️ расходится'}.get(a, ''))
+    if fl.get('cvd1h_dir'):
+        parts.append(f"1ч {ARROW.get(fl['cvd1h_dir'], '')} " + {'AGREE': '✅', 'DISAGREE': '⚠️'}.get(fl.get('cvd1h_agree'), ''))
+    if fl.get('funding_pct8h') is not None:
+        parts.append(f"Funding {fl['funding_pct8h']:+.3f}% " + {'PASS': '✅', 'FAIL': '⚠️'}.get(fl.get('funding_pass'), ''))
+    if fl.get('shock') and fl['shock'] != 'NONE':
+        parts.append('Шок BTC ⚠️')
+    if parts:
+        out.append(' · '.join(p.strip() for p in parts))
+    return out
+
+
+def leverage_line(sizing):
+    """«Плечо 10× (изолированная) · маржа $M · ликвидация ≈ P» (+ пометка, если плечо снижено ради запаса до ликвидации)."""
+    line = (f"Плечо {sizing['leverage']:g}× (изолированная) · маржа ${sizing['margin']:.2f} · "
+            f"ликвидация ≈ {fmt(sizing['liq_price'])} ({sizing['liq_dist_pct']:.1f}% от входа)")
+    if sizing.get('lev_stepped') and sizing['leverage'] < sizing.get('lev_max', sizing['leverage']):
+        line += f" · плечо снижено с {sizing['lev_max']:g}×: ликвидация должна быть дальше стопа + запас"
+    return line
+
+
+def sizing_line(sizing, settings, base, equity, margins):
+    """«Баланс $X → риск $Y → позиция $Z (N монет), маржа 5× $M». Баланс — реальное эквити BingX, если доступно, иначе депозит из настроек
+    (тогда подпись «Депозит (настройка)»). Риск уже включает множители этапа разгона и защиты."""
+    bal = float(equity) if equity else float(settings['deposit_usd'])
+    label = 'Баланс' if equity else 'Депозит (настройка)'
+    return (f"{label} ${bal:.2f} → риск ${sizing['real_risk_usd']:.2f} ({sizing['real_risk_pct']:.2f}%) → "
+            f"позиция ${sizing['notional']:.2f} ({sizing['qty']:g} {base}), маржа {margins}")
+
+
 def format_message(row, sizing, regime, settings, priority=False, grade=None, time_exit=None, stage=None, equity=None,
-                   protect=None):
+                   protect=None, flags=None, majors=None, exit_lines=None, streak=None):
     side = row['side'].upper()
     mark = f" [{grade['grade']}]" if grade else ''
     head = (f'🟢 ТОРГОВЫЙ СИГНАЛ{mark} — LONG' if side == 'LONG' else f'🔴 ТОРГОВЫЙ СИГНАЛ{mark} — SHORT')
@@ -264,13 +367,10 @@ def format_message(row, sizing, regime, settings, priority=False, grade=None, ti
              f"Вход ≈ {fmt(ref)} (открытие следующей свечи; рынком или лимиткой рядом)",
              f"Стоп: {fmt(stop)} ({sgn}{sizing['stop_pct']:.2f}% от входа)",
              (f"Тейк: {fmt(take)}{rr}" if take else 'Тейк: нет'),
-             f"Размер: {sizing['qty']:g} {base} ≈ ${sizing['notional']:.2f}",
-             f"Маржа {margins}",
-             f"Риск: ${sizing['real_risk_usd']:.2f} ({sizing['real_risk_pct']:.2f}% от ${settings['deposit_usd']:g})"]
-    if equity:
-        lines.append(f"Баланс BingX: ${float(equity):.2f}")
+             sizing_line(sizing, settings, base, equity, margins),
+             leverage_line(sizing)]
     if sizing.get('capped'):
-        lines.append(f"⚠️ Позиция ограничена плечом {int(settings['max_leverage'])}× (по плану нужно "
+        lines.append(f"⚠️ Позиция ограничена плечом {sizing['leverage']:g}× (по плану нужно "
                      f"{sizing['needed_leverage']:.1f}×): риск ${sizing['real_risk_usd']:.2f} вместо ${sizing['risk_usd']:.2f}")
     lines += [f"Модель: {row['strategy']} · {weight}"]
     if grade:
@@ -278,6 +378,15 @@ def format_message(row, sizing, regime, settings, priority=False, grade=None, ti
     lines.append(f"BTC 4H: {regime}")
     if stage:
         lines.append(stage_line(stage, settings))
+    ext = flags_line(flags)
+    if ext:
+        lines.extend(ext)
+    if streak:
+        lines.append(f"Серия {streak[0]}✅ → риск {streak[1]:g}%")
+    if exit_lines:
+        lines.extend(exit_lines)
+    if majors:
+        lines.append('Режим: только мажоры (' + majors + ')')
     if protect:
         lines.append(f"Защита: риск ×{protect:g} (дневной результат ниже порога)")
     if time_exit:
@@ -319,7 +428,30 @@ def _has_open_duplicate(entries, index, row, now):
 
 # ---------- бумажный учёт исходов и адаптивные веса ----------
 
-def update_outcomes(book, index, now):
+def account_modes(v, t, market, s):
+    """R закрытой сделки во всех режимах выхода (plain / partial_be / pyramiding для A) и учётный v['r'] по s['exit_mode']."""
+    bars = market.get((t.get('symbol'), t.get('frame')))
+    try:
+        rp = exit_sim.simulate(t, bars, 'plain')
+        rb = exit_sim.simulate(t, bars, 'partial_be', s['partial_be'])
+        ry = None
+        if v.get('grade') == 'A' and float(v.get('risk_pct') or 0) > 0:
+            ry = exit_sim.simulate(t, bars, 'pyramiding', pyr=s['pyramiding'], risk_pct=float(v['risk_pct']),
+                                   stage=v.get('stage', 'full'))
+    except Exception:
+        return
+    if rb is None:
+        return
+    v['r_plain'], v['r_pbe'] = round(rp, 4), round(rb, 4)
+    if ry is not None:
+        v['r_pyr'] = round(ry, 4)
+    mode = s.get('exit_mode', 'partial_be')
+    pick = {'partial_be': rb, 'plain': rp, 'pyramiding': ry if ry is not None else rp}.get(mode, rb)
+    v['r'] = round(float(pick), 6)
+    v['exit_mode'] = mode if (mode != 'pyramiding' or ry is not None) else 'plain'
+
+
+def update_outcomes(book, index, now, market=None, s=None):
     """Заполняет исходы отслеживаемых сигналов из бумажного журнала (вход/стоп/тейк/таймаут считает сам журнал
     по правилам удержания каждой модели). Не вошедшие сделки (invalid) удаляются из учёта."""
     for sid in list(book):
@@ -334,6 +466,8 @@ def update_outcomes(book, index, now):
             v['r'] = float(t['net_r'])
             v['closed_ms'] = int(t['exit_ms']) if isinstance(t.get('exit_ms'), int) else now
             v['exit_reason'] = t.get('reason')
+            if market is not None and s is not None:
+                account_modes(v, t, market, s)
         elif t.get('status') == 'invalid':
             del book[sid]
 
@@ -480,6 +614,27 @@ def weekly_summary_text(weights, summary=None, stage_text=None):
                 fl.append(f"{k}: n={st['n']}, {st['total_r']:+.1f}R, PF {st['pf']:.2f}")
         if fl:
             lines.append('Funding-фильтр (все закрытые live+paper сделки): ' + ' · '.join(fl))
+        agree = []
+        for lab, key in (('CVD 4ч', 'cvd4h_agree'), ('CVD 1ч', 'cvd1h_agree')):
+            g = (summary.get('cvd_scales') or {}).get(key) or {}
+            part = [f"{k}: n={st['n']}, PF {st['pf']:.2f}" for k, st in sorted(g.items()) if k in ('AGREE', 'DISAGREE') and st['n']]
+            if part:
+                agree.append(f"{lab} " + ' / '.join(part))
+        if agree:
+            lines.append('CVD совпал/не совпал с направлением (live+paper): ' + ' · '.join(agree))
+        if summary.get('ranking'):
+            lines.extend(ranking_lines(summary['ranking']))
+        em = summary.get('exit_modes')
+        if em:
+            parts = [f"{k}: {em[k]['total_r']:+.1f}R, PF {em[k]['pf']:.2f}" for k in ('plain', 'partial_be', 'pyramiding') if k in em and em[k]['n']]
+            lines.append(f"⚖️ Режимы выхода (закрытые A-сигналы, n={em['n']}): " + ' | '.join(parts))
+        lr = summary.get('loss_reasons') or {}
+        if lr.get('losses'):
+            lines.append(f"🧾 Частые причины убытков (live, {lr['losses']} убыточных за 14 дн.; факты по аннотациям): " +
+                         ', '.join(f'{k} ×{n}' for k, n in list(lr['counts'].items())[:5]))
+        wi = whatif_lines(summary.get('whatif'))
+        if wi:
+            lines.extend(wi)
         ml = summary.get('momentum_ls')
         if ml:
             lines.append(f"📈 MOMENTUM_LS_PORTFOLIO [paper]: капитал {ml['equity']:.2f} ({ml['return_pct']:+.2f}%), "
@@ -520,9 +675,445 @@ def funding_note(row, s):
         return {}
 
 
-def note(row, s):
-    """Все аннотации сигнала: CVD + funding (ничего не блокируют)."""
-    return {**cvd_note(row, s), **funding_note(row, s)}
+def loss_reasons(v):
+    """Объективные факты «что было против сделки» по сохранённым флагам (без оценок и текста от модели)."""
+    out = []
+    for key, bad, name in (('cvd4h_agree', 'DISAGREE', 'CVD 4ч'), ('cvd1h_agree', 'DISAGREE', 'CVD 1ч'),
+                           ('f_ema50', 'FAIL', 'EMA50 4H'), ('f_ema200', 'FAIL', 'EMA200 4H'), ('f_st', 'FAIL', 'Supertrend 4H'),
+                           ('f_rsi', 'FAIL', 'RSI 4H'), ('funding_pass', 'FAIL', 'funding')):
+        if v.get(key) == bad:
+            out.append(name)
+    if v.get('atr_flag') not in (None, 'OK'):
+        out.append('ATR')
+    if v.get('shock') not in (None, 'NONE'):
+        out.append('шок BTC')
+    if (v.get('btc_move_pct') is not None and abs(v['btc_move_pct']) >= 0.5
+            and (v['btc_move_pct'] > 0) != (str(v.get('side', '')).upper() == 'LONG')):
+        out.append('BTC против')
+    return out
+
+
+def btc_move_during(market, start_ms, end_ms):
+    """Изменение BTC (%) от open часовой свечи входа до close последней закрытой часовой свечи к моменту закрытия сделки."""
+    bars = sorted(market.get(('BTC', '1h')) or [], key=lambda b: b['t'])
+    a = next((b for b in bars if b['t'] <= start_ms < b['t'] + 3_600_000), None)
+    z = [b for b in bars if b['t'] + 3_600_000 <= end_ms]
+    if not a or not z or z[-1]['t'] < a['t']:
+        return None
+    return round((z[-1]['c'] / a['o'] - 1) * 100, 2)
+
+
+def review_notes(ps, market, now, s, pf_trades=None):
+    """«📝 Разбор» после каждого убыточного закрытого live-сигнала: только факты по сохранённым данным (правила, без ИИ).
+    Один раз на сигнал (флаг rv). Если сделка на BingX сопоставлена — проскальзывание входа (только в Telegram)."""
+    cfg = s['review']
+    out = []
+    if not cfg.get('enabled', True):
+        return out
+    real = {tr.get('signal_id'): tr for tr in (pf_trades or []) if tr.get('signal_id')}
+    for sid, v in ps['sent'].items():
+        if v.get('status') != 'closed' or v.get('rv') or v.get('r', 0) > -float(cfg.get('min_loss_r', 0.3)):
+            continue
+        v['rv'] = True
+        if now - v.get('closed_ms', now) > 6 * 3_600_000 or not v.get('side'):
+            continue
+        frame = frame_of_model(v['strategy'])
+        step = FRAME_MS.get(frame, 3_600_000)
+        sig = v.get('sig_ms') or v.get('ts', now)
+        entry_ms = sig + step
+        bars = max(1, round((v['closed_ms'] - entry_ms) / step))
+        if market:
+            v['btc_move_pct'] = btc_move_during(market, entry_ms, v['closed_ms'])
+        why = loss_reasons(v)
+        reason = {'stop': 'сработал стоп', 'both_stop_first': 'сработал стоп',
+                  'time_exit': 'выход по времени', 'timeout': 'выход по времени'}.get(v.get('exit_reason'), str(v.get('exit_reason')))
+        lines = [f"📝 Разбор: {v['symbol']} {v['side'].upper()} {v['r']:+.1f}R · {v['strategy']}",
+                 f"• {reason.capitalize()} через {bars} св. {frame} (~{bars * step / 3_600_000:g}ч) после входа",
+                 '• Против сделки: ' + (', '.join(why) if why else 'ни один аннотационный фильтр не был против')]
+        if v.get('btc_move_pct') is not None:
+            lines.append(f"• BTC за время сделки: {v['btc_move_pct']:+.2f}%")
+        lines.append(f"• Грейд {v.get('grade', '—')} · BTC 4H: {v.get('regime', '—')}")
+        tr = real.get(sid)
+        if tr and tr.get('entry') and v.get('entry'):
+            adverse = (tr['entry'] / v['entry'] - 1) * 100 * (1 if v['side'].upper() == 'LONG' else -1)
+            lines.append(f"• Проскальзывание входа vs сигнал: {adverse:+.2f}% ({'хуже' if adverse > 0 else 'лучше или равно'})")
+        out.append(('PUBLIC_REVIEW:' + sid, '\n'.join(lines)))
+    return out
+
+
+def failure_counts(ps, now, days=14):
+    """(число убыточных, {причина: n}) по закрытым live-сигналам за `days` суток (по сохранённым флагам)."""
+    n, cnt = 0, {}
+    for v in ps['sent'].values():
+        if v.get('status') == 'closed' and v.get('r', 0) < 0 and v.get('closed_ms', 0) >= now - days * DAY_MS:
+            n += 1
+            rs = loss_reasons(v) or ['нет фильтров против']
+            for r in rs:
+                cnt[r] = cnt.get(r, 0) + 1
+    return n, dict(sorted(cnt.items(), key=lambda kv: -kv[1]))
+
+
+# ---------------- серия побед, план выхода, алерты частичной фиксации / добавлений ----------------
+def _early_pf(ps, acct, s):
+    """Сопоставление сделок BingX с сигналами (в памяти) — нужно до расчёта размера для серии побед."""
+    if not (acct and acct.get('trades') is not None and s['account'].get('portfolio', True)):
+        return None
+    try:
+        acfg = s['account']
+        return portfolio.match(acct['trades'], portfolio.signal_view(ps['sent']),
+                               window_ms=int(float(acfg.get('match_window_hours', 2)) * 3_600_000),
+                               price_tol=float(acfg.get('match_price_tol_pct', 1.0)) / 100)
+    except Exception:
+        return None
+
+
+def result_series(ps, pf_trades):
+    """[(время, R, причина)] по возрастанию времени: реальные сопоставленные сделки BingX, если есть, иначе отправленные сигналы."""
+    real = sorted((tr['exit_t'], float(tr['r']), None) for tr in (pf_trades or [])
+                  if tr.get('closed') and tr.get('r') is not None and tr.get('exit_t'))
+    if real:
+        return real, 'account'
+    sig = sorted((v['closed_ms'], float(v['r']), v.get('exit_reason')) for v in ps['sent'].values()
+                 if v.get('status') == 'closed' and isinstance(v.get('r'), (int, float)) and v.get('closed_ms'))
+    return sig, 'signals'
+
+
+def win_streak(series, cfg):
+    """Число подряд выигрышных закрытых сделок (R>0) с конца. Убыток (R<0) обрывает серию; выход по времени около нуля
+    (|R| < neutral_abs_r) не продлевает и не сбрасывает."""
+    neutral = float(cfg.get('neutral_abs_r', 0.1))
+    n = 0
+    for _, r, reason in reversed(series[-int(cfg.get('lookback', 30)):]):
+        if abs(r) < neutral and (reason in (None, 'time_exit', 'timeout')):
+            continue
+        if r > 0:
+            n += 1
+        else:
+            break
+    return n
+
+
+def streak_info(ps, acct, s, now, day_pct, tier, halted, pf_trades=None):
+    """{'n', 'active', 'source'}: буст риска ×factor после `wins` побед подряд; не действует при защите (дневной результат <= −reduce_at_pct)."""
+    cfg = s['streak_boost']
+    if not cfg.get('enabled', True):
+        return {'n': 0, 'active': False, 'source': None}
+    series, source = result_series(ps, pf_trades)
+    n = win_streak(series, cfg)
+    blocked = bool(tier or halted or day_pct <= -float(s['protection'].get('reduce_at_pct', 2)))
+    return {'n': n, 'active': n >= int(cfg.get('wins', 3)) and not blocked, 'source': source, 'blocked': blocked}
+
+
+def boosted_risk(risk, cfg):
+    return min(float(risk) * float(cfg.get('factor', 1.5)), float(cfg.get('max_risk_pct', 2.5)))
+
+
+def _qty(x):
+    return float(f'{x:.4g}')
+
+
+def liq_guard_ok(parts, stop, side, lev, mmr, buf_pct):
+    """Ликвидация объединённой позиции (изолированная маржа, плечо lev) должна быть дальше стопа + буфер; стоп в прибыльной зоне — всегда ОК."""
+    qty = sum(q for q, _ in parts)
+    avg = sum(q * e for q, e in parts) / qty
+    stop_dist = side * (avg - stop) / avg
+    if stop_dist <= 0:
+        return True
+    return (1 / lev - mmr) >= stop_dist + buf_pct / 100
+
+
+def open_risk_usd(parts, stop, side):
+    return sum(q * max(side * (e - stop) + exit_sim.FEE * (e + stop), 0.0) for q, e in parts)
+
+
+def pyramid_plan(row, sizing, s, stage_name, equity_usd):
+    """План добавлений для сигнала грейда A: [{'n','trigger','stop','qty','usd','risk_usd','skip'}]. Инварианты: суммарный выделенный риск
+    <= max_total_risk_pct[этап]; открытый риск после добавления <= начального; потолок номинала = баланс × плечо; ликвидация объединённой позиции."""
+    side = 1 if row['side'].upper() == 'LONG' else -1
+    ent, stop0 = float(row['reference_close']), float(row['stop'])
+    cfg = s['pyramiding']
+    risk_usd = float(sizing['real_risk_usd'])
+    fr = exit_sim.adds_plan(sizing['real_risk_pct'], stage_name, cfg)
+    trig = [exit_sim.level(ent, stop0, side, 1.0), exit_sim.level(ent, stop0, side, 2.0)]
+    be = exit_sim.be_price(ent, side)
+    stops = [be, trig[0]]
+    take = row.get('take')
+    q0 = float(sizing['qty'])
+    parts = [(q0, ent)]
+    notional_left = float(equity_usd) * float(sizing['leverage']) - float(sizing['notional'])
+    out = []
+    for i in range(int(cfg.get('max_adds', 2))):
+        p, st_ = trig[i], stops[i]
+        item = {'n': i + 1, 'trigger': p, 'stop': st_, 'qty': 0.0, 'usd': 0.0, 'risk_usd': 0.0, 'skip': None}
+        f = fr[i] if i < len(fr) else 0.0
+        if i == 1 and take and ((side == 1 and take <= p) or (side == -1 and take >= p)):
+            item['skip'] = 'тейк раньше +2R'
+        elif f <= 0:
+            item['skip'] = 'лимит суммарного риска'
+        else:
+            per = side * (p - st_) + exit_sim.FEE * (p + st_)
+            qty = f * risk_usd / per if per > 0 else 0.0
+            if qty * p > notional_left:
+                qty = max(notional_left, 0.0) / p
+            qty = _qty(qty)
+            if qty <= 0:
+                item['skip'] = 'потолок плеча/номинала'
+            else:
+                new_parts = parts + [(qty, p)]
+                lev = float(sizing['leverage'])
+                mmr = float(sizing.get('mmr', 0.005))
+                if not liq_guard_ok(new_parts, st_, side, lev, mmr, float(s['leverage'].get('liq_buffer_pct', 1.5))):
+                    item['skip'] = 'ликвидация ближе стопа'
+                elif open_risk_usd(new_parts, st_, side) > risk_usd * 1.000001:
+                    item['skip'] = 'открытый риск > начального'
+                else:
+                    item.update(qty=qty, usd=qty * p, risk_usd=qty * per)
+                    parts = new_parts
+                    notional_left -= qty * p
+        out.append(item)
+    return out
+
+
+def exit_plan_lines(row, sizing, grade, s, stage_name, equity_usd):
+    """(строки для сигнала, план добавлений|None) по режиму выхода."""
+    mode = s.get('exit_mode', 'partial_be')
+    side = 1 if row['side'].upper() == 'LONG' else -1
+    ent, stop0 = float(row['reference_close']), float(row['stop'])
+    if mode == 'partial_be':
+        cfg = s['partial_be']
+        trig = exit_sim.level(ent, stop0, side, float(cfg.get('trigger_r', 1.0)))
+        return [f"✂️ При {fmt(trig)} (1:1): закрыть {float(cfg.get('fraction', 0.5)) * 100:g}%, стоп в БУ {fmt(exit_sim.be_price(ent, side))}"], None
+    if mode == 'pyramiding' and grade == 'A':
+        plan = pyramid_plan(row, sizing, s, stage_name, equity_usd)
+        base = row['symbol']
+        lines = []
+        for it in plan:
+            tag = f"+{it['n']}R"
+            where = (f"стоп в БУ {fmt(it['stop'])}" if it['n'] == 1 else f"общий стоп на +1R {fmt(it['stop'])}")
+            if it['skip']:
+                lines.append(f"➕ Добавление {it['n']}: при {fmt(it['trigger'])} ({tag}) — не планируется ({it['skip']})")
+            else:
+                lines.append(f"➕ Добавление {it['n']}: при {fmt(it['trigger'])} ({tag}) → {where}, добавить {it['qty']:g} {base} (~${it['usd']:.2f})")
+        lines.append('Тейк для всех частей — исходный')
+        return lines, plan
+    return [], None
+
+
+def first_hit(bars, side, stop, lvl):
+    """Бар, на котором цена впервые достигла lvl до касания стопа (в одном баре приоритет у стопа); иначе None."""
+    for b in bars:
+        if (b['l'] <= stop) if side == 1 else (b['h'] >= stop):
+            return None
+        if (b['h'] >= lvl) if side == 1 else (b['l'] <= lvl):
+            return b
+    return None
+
+
+def exit_alerts(ps, market, now, s, block_adds, open_syms):
+    """Алерты по открытым live-сигналам: partial_be — «+1R достигнут: закрой 50%, стоп в БУ»; pyramiding (A) — «можно добавить».
+    Один раз на триггер (флаги al1/al2), только если сигнал ещё открыт и стоп не был затронут; наблюдение — с гранулярностью запуска."""
+    mode = s.get('exit_mode', 'partial_be')
+    out = []
+    if mode == 'plain':
+        return out
+    for sid, v in ps['sent'].items():
+        if v.get('status') == 'closed' or not (v.get('side') and v.get('entry') and v.get('stop') and v.get('sig_ms')):
+            continue
+        frame = frame_of_model(v['strategy'])
+        step = FRAME_MS.get(frame, 3_600_000)
+        bars = [b for b in (market.get((v['symbol'], frame)) or []) if b['t'] >= v['sig_ms'] + step]
+        if not bars:
+            continue
+        side = 1 if v['side'].upper() == 'LONG' else -1
+        ent, stop0 = float(v['entry']), float(v['stop'])
+        on_bingx = bool(open_syms and v['symbol'].upper() in open_syms)
+        tail = ' (На BingX позиция по этому символу открыта.)' if on_bingx else ''
+        if mode == 'partial_be':
+            if v.get('al1'):
+                continue
+            trig = exit_sim.level(ent, stop0, side, float(s['partial_be'].get('trigger_r', 1.0)))
+            hit = first_hit(bars, side, stop0, trig)
+            if hit is None:
+                continue
+            v['al1'] = True
+            if now - (hit['t'] + step) > 3 * 3_600_000:
+                continue
+            fr = float(s['partial_be'].get('fraction', 0.5))
+            out.append(('PUBLIC_PBE:' + sid, f"✂️ {v['symbol']} {v['side'].upper()}: достигнуто +1R ({fmt(trig)}). Закрой {fr * 100:g}% позиции, "
+                        f"стоп перенеси в БУ {fmt(exit_sim.be_price(ent, side))}; остаток — к исходному тейку {fmt(v.get('take')) if v.get('take') else ''} "
+                        f"или выход по времени.{tail}"))
+        elif mode == 'pyramiding' and v.get('grade') == 'A' and v.get('pyr_plan'):
+            if block_adds:
+                continue
+            for it in v['pyr_plan']:
+                flag = f"al{it['n']}"
+                if v.get(flag) or it.get('skip'):
+                    continue
+                if it['n'] == 2 and not v.get('al1'):
+                    continue
+                hit = first_hit(bars, side, stop0, it['trigger'])
+                if hit is None:
+                    break
+                v[flag] = True
+                if now - (hit['t'] + step) > 3 * 3_600_000:
+                    continue
+                stop_txt = 'БУ' if it['n'] == 1 else '+1R'
+                out.append((f"PUBLIC_PYR{it['n']}:" + sid,
+                            f"➕ Можно добавить {v['symbol']} {v['side'].upper()}: достигнуто +{it['n']}R ({fmt(it['trigger'])}). "
+                            f"Добавить {it['qty']:g} монет (~${it['usd']:.2f}), новый общий стоп {stop_txt} {fmt(it['stop'])}. "
+                            f"Тейк — исходный.{tail}"))
+    return out
+
+
+def exit_modes_summary(ps, days=45):
+    """Сравнение режимов выхода по закрытым A-сигналам (live+tracked): {'n', 'plain'|'partial_be'|'pyramiding': pf_stats}."""
+    rows = [v for book in (ps['sent'], ps['virtual']) for v in book.values()
+            if v.get('status') == 'closed' and v.get('grade') == 'A' and 'r_pbe' in v]
+    if not rows:
+        return None
+    out = {'n': len(rows), 'plain': pf_stats([v['r_plain'] for v in rows]), 'partial_be': pf_stats([v['r_pbe'] for v in rows])}
+    py = [v['r_pyr'] for v in rows if 'r_pyr' in v]
+    if py:
+        out['pyramiding'] = pf_stats(py)
+    return out
+
+
+def time_exit_alerts(ps, market, now, s, open_syms):
+    """По каждому отправленному сигналу, закрытому по времени (нет TP/SL за N свечей): одно сообщение «закрой вручную, если позиция
+    ещё открыта». Хранит te_alert в записи сигнала (не повторяется); устаревшие (>3ч) не рассылаются."""
+    out = []
+    for sid, v in ps['sent'].items():
+        if (v.get('status') != 'closed' or v.get('exit_reason') not in ('time_exit', 'timeout') or v.get('te_alert')
+                or not (v.get('side') and v.get('entry') and v.get('stop'))):
+            continue
+        v['te_alert'] = True
+        if now - v.get('closed_ms', now) > 3 * 3_600_000:
+            continue
+        sym, side = v['symbol'], v['side'].upper()
+        frame = frame_of_model(v['strategy'])
+        bars = market.get((sym, frame)) or []
+        px = bars[-1]['c'] if bars else None
+        risk = abs(float(v['entry']) - float(v['stop']))
+        n = time_exit_bars(v['strategy'], s)
+        hours = (n or 0) * FRAME_MS.get(frame, 3_600_000) / 3_600_000
+        sent_at = datetime.fromtimestamp(v['ts'] / 1000, timezone.utc).strftime('%H:%M')
+        line = f"⏱ Выход по времени: {sym} {side} ({v['strategy']}) — сигнал в {sent_at} UTC, за ~{hours:g}ч нет ни тейка, ни стопа."
+        if px and risk > 0:
+            r = (px - float(v['entry'])) / risk * (1 if side == 'LONG' else -1)
+            line += f" Цена сейчас ≈ {px:g}, ≈ {r:+.2f}R от входа."
+        line += ' Если позиция ещё открыта — закройте вручную по рынку.'
+        if open_syms and sym.upper() in open_syms:
+            line += ' (На BingX позиция по этому символу открыта.)'
+        out.append(('PUBLIC_TIMEEXIT:' + sid, line))
+    return out
+
+
+def rank_models(weights, ps, now, s):
+    """Недельный рейтинг моделей (live+paper) по PF среди n >= min_trades + РЕКОМЕНДАЦИИ (ничего автоматически не меняется)."""
+    rc = s['ranking']
+    first = {}
+    for v in (ps.get('paper') or {}).values():
+        first[v.get('strategy')] = min(first.get(v.get('strategy'), now), v.get('ts', now))
+    rows = []
+    for m, o in ((weights or {}).get('models') or {}).items():
+        n = o.get('n', 0) or 0
+        pf = o.get('pf')
+        paper = bool(o.get('paper'))
+        rec = None
+        if paper:
+            if n >= int(s['promote_min_trades']) and pf is not None and pf > float(s['promote_min_pf']):
+                rec = 'кандидат на повышение до live'
+            elif n >= int(rc['disable_min_trades']) and pf is not None and pf < float(rc['disable_pf']):
+                rec = 'отключить paper-учёт (PF низкий)'
+        else:
+            if o.get('paused'):
+                rec = 'на паузе — не включать до PF ≥ ' + f"{float(s['weighting']['unpause_pf']):g}"
+            elif n >= int(rc['disable_min_trades']) and pf is not None and pf < float(rc['disable_pf']):
+                rec = 'рассмотреть отключение'
+            elif n >= int(rc['disable_min_trades']) and pf is not None and pf >= float(rc['boost_pf']):
+                rec = 'держать/можно поднять приоритет'
+        rows.append({'model': m, 'paper': paper, 'n': n, 'pf': pf, 'total_r': o.get('total_r'), 'wr_pct': o.get('wr_pct'),
+                     'age_days': round((now - first[m]) / DAY_MS, 1) if m in first else None, 'recommendation': rec,
+                     'ranked': n >= int(rc['min_trades']) and pf is not None})
+    rows.sort(key=lambda r: (not r['ranked'], -(r['pf'] or 0), -r['n']))
+    return rows
+
+
+def whatif_lines(wi):
+    """Таблица what-if: n и PF у сделок, прошедших/не прошедших каждый фильтр (live+paper, закрытые)."""
+    if not wi:
+        return []
+    out = []
+    for name, d in wi.items():
+        a, b = d.get('pass') or {}, d.get('fail') or {}
+        if not (a.get('n') or b.get('n')):
+            continue
+        fa = f"n={a['n']}, PF {a['pf']:.2f}" if a.get('n') else 'n=0'
+        fb = f"n={b['n']}, PF {b['pf']:.2f}" if b.get('n') else 'n=0'
+        out.append(f"• {name}: прошли {fa} | не прошли {fb}")
+    return (['🔬 What-if по фильтрам (аннотации, сигналы не блокируют):'] + out) if out else []
+
+
+def ranking_lines(rows):
+    if not rows:
+        return []
+    out = ['🏆 Рейтинг моделей (по PF; только рекомендации, настройки сами не меняются):']
+    for i, r in enumerate(rows[:12], 1):
+        tag = '[paper]' if r['paper'] else '[live]'
+        if r['ranked']:
+            body = f"PF {r['pf']:.2f} · n={r['n']} · {r['total_r']:+.1f}R"
+        else:
+            body = f"данных мало (n={r['n']})"
+        age = f" · {r['age_days']:g} дн." if r.get('age_days') is not None else ''
+        out.append(f"{i}. {r['model']} {tag}: {body}{age}" + (f" → {r['recommendation']}" if r['recommendation'] else ''))
+    return out
+
+
+def dayc_blocked(ps, day_key):
+    return ((ps.get('stats', {}).get('days', {}) or {}).get(day_key) or {}).get('blocked') or {}
+
+
+def majors_state(ps, blocked_today, s, market, now, tier, halted, day_key):
+    """Режим «только мажоры» для LIVE-сигналов: вручную (majors_only.manual) или автоматически — после шока BTC или
+    срабатывания защиты за текущие сутки UTC (флаг живёт до 00:00 UTC). -> (подпись | None, множество символов | None)."""
+    cfg = s['majors_only']
+    syms = {x.split('-')[0].upper() for x in cfg.get('symbols') or []}
+    flags = ps.setdefault('majors_flags', {})
+    if flags.get('day') != day_key:
+        flags.clear(); flags['day'] = day_key
+    why = None
+    if cfg.get('manual'):
+        why = 'ручной'
+    elif cfg.get('auto', True):
+        if cfg.get('auto_on_shock', True):
+            if btc_shock(market, now, s) or any(str(k).startswith('BTC_SHOCK') for k in blocked_today):
+                flags['shock'] = True
+        if cfg.get('auto_on_protection', True) and (tier in ('REDUCE', 'STOP') or halted):
+            flags['protect'] = True
+        why = 'авто: шок BTC' if flags.get('shock') else ('авто: защита' if flags.get('protect') else None)
+    if not why or not syms:
+        return None, None
+    return f"{', '.join(sorted(syms))} — {why}", syms
+
+
+def flags_note(row, s, market):
+    """Флаги фильтров для журнала/what-if: шок BTC, ATR, 4H-фильтры (EMA50/200, RSI, Supertrend). Ничего не блокирует."""
+    out = {}
+    try:
+        if market:
+            step = FRAME_MS[row['frame']]
+            out['shock'] = btc_shock(market, row['signal_open_ms'] + step, s) or 'NONE'
+            ap = atr_pct(market, row)
+            out['atr_flag'] = atr_flag(ap, row.get('frame'), s) or 'OK'
+            out.update(filters4h.annotate(row, market, s.get('filters4h')))
+    except Exception:
+        pass
+    return out
+
+
+def note(row, s, market=None):
+    """Все аннотации сигнала: CVD + funding + флаги фильтров (ничего не блокируют)."""
+    return {**flags_note(row, s, market), **cvd_note(row, s), **funding_note(row, s)}
 
 
 def ramp_stage(ps_state, s, real_count=None):
@@ -777,6 +1368,7 @@ def daily_report_text(ps, now, s, summary, stage, acct=None, equity=None, status
     lines = [head,
              f"Макс. риск {max_risk:g}% · Этап: {stage_txt} · Только A: {'вкл' if s.get('only_a_signals') else 'выкл'} · "
              f"Live-моделей: {n_live - paused}" + (f" из {n_live} (на паузе {paused})" if paused else ''),
+             *([f"🎯 Только мажоры: {st['majors']}"] if st.get('majors') else []),
              f"📅 Отчёт {_utc_key(lo)}" + ('' if n_days == 1 else f" — {_utc_key(day0 - DAY_MS)}") + " (UTC)",
              f"Сигналов {period}: {len(sent)} · TP {tp} · SL {sl} · по времени {te} · ещё открыто {opn}"]
     if acct and acct.get('pnl_prev') is not None:
@@ -844,8 +1436,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         send_grades = {'A', 'B', 'C'}
 
     # 1) исходы всех отслеживаемых сигналов (отправленных и «виртуальных» моделей на паузе)
-    update_outcomes(ps['sent'], index, now)
-    update_outcomes(ps['virtual'], index, now)
+    update_outcomes(ps['sent'], index, now, market, s)
+    update_outcomes(ps['virtual'], index, now, market, s)
     update_outcomes(ps['paper'], index, now)
     acct = ACCOUNT if (ACCOUNT and ACCOUNT.get('ok')) else None
     stage = ramp_stage(ps, s, acct.get('closed_trades') if acct else None)
@@ -878,7 +1470,7 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                                         'shock': shock or 'NONE', 'atr_pct': round(ap, 3) if ap is not None else None,
                                         'atr_flag': atr_flag(ap, t.get('frame'), s) or 'OK',
                                         'signal_open_ms': t['signal_open_ms'], 'paper_only': True}
-                ps['paper'][t['id']].update(note(t, s))
+                ps['paper'][t['id']].update(note(t, s, market))
     update_outcomes(ps['paper'], index, now)
 
     # 2) раз в сутки UTC (первый запуск после 00:00 UTC) — пересчёт весов
@@ -920,7 +1512,16 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         elif day_pct <= -float(prot['reduce_at_pct']):
             tier = 'REDUCE'
     protect_factor = float(prot.get('reduce_factor', 0.5)) if tier == 'REDUCE' else None
+    streak = streak_info(ps, acct, s, now, day_pct, tier, halted, _early_pf(ps, acct, s))
+    block_adds = bool(tier or halted or day_pct <= -float(s['pyramiding'].get('no_adds_day_pct', 2.0)))
+    majors_label, majors_set = majors_state(ps, dayc_blocked(ps, day_key), s, market, now, tier, halted, day_key)
     notifications, skips = [], []
+    try:
+        notifications.extend(exit_alerts(ps, market, now, s, block_adds, open_syms))
+    except Exception as e:
+        print('PUBLIC exit alerts failed:', type(e).__name__)
+    if s.get('time_exit_alert', True):
+        notifications.extend(time_exit_alerts(ps, market, now, s, open_syms))
     account_notes = ACCOUNT if ACCOUNT is not None else None
     if account_notes is not None and (not account_notes.get('ok') or account_notes.get('reason')) \
             and s['account'].get('notify_unavailable', True) and account_notes.get('reason') != 'disabled' \
@@ -972,6 +1573,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         shock = btc_shock(market, row['signal_open_ms'] + step, s)
         if (shock == 'DOWN' and side == 'LONG') or (shock == 'UP' and side == 'SHORT'):
             skip(row, f'BTC_SHOCK_{shock}_{side}'); continue
+        if majors_set is not None and row['strategy'] in active and row['symbol'].upper() not in majors_set:
+            skip(row, 'MAJORS_ONLY'); continue
         ap = atr_pct(market, row)
         flag = atr_flag(ap, row['frame'], s)
         if flag:
@@ -1003,12 +1606,12 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         if o.get('paused'):
             ps['virtual'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
                                         'risk_pct': 0.0, 'virtual': True, 'grade': g['grade'], 'score': g['score'],
-                                        'why': 'paused', **note(row, s)}
+                                        'why': 'paused', **note(row, s, market)}
             skip(row, 'MODEL_PAUSED_PAPER_TRACKED_ONLY'); continue
         if g['grade'] not in send_grades:
             ps['virtual'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
                                         'risk_pct': 0.0, 'virtual': True, 'grade': g['grade'], 'score': g['score'],
-                                        'why': 'grade', **note(row, s)}
+                                        'why': 'grade', **note(row, s, market)}
             bump(dayc['not_sent_by_grade'], g['grade'])
             skip(row, f"GRADE_{g['grade']}_NOT_SENT_PAPER_TRACKED"); continue
         if n_today >= int(s['max_signals_per_day']):
@@ -1016,21 +1619,32 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         if row['strategy'] in low_priority and n_low_today >= int(s.get('low_priority_max_per_day', 2)):
             skip(row, f"LOW_PRIORITY_SLOTS_RESERVED_{int(s.get('low_priority_max_per_day', 2))}"); continue
         risk = float(o.get('risk_pct', s['risk_pct'])) * (protect_factor or 1.0)
-        rs = dict(s, risk_pct=risk)
+        boosted = bool(streak['active'] and not protect_factor)
+        if boosted:
+            risk = boosted_risk(risk, s['streak_boost'])
+        rs = dict(s, risk_pct=risk, max_leverage=leverage_max(s, g['grade']), _symbol=row['symbol'])
         sizing = size_position(row['reference_close'], row['stop'], row['side'].upper(), rs,
                                contracts.get(row['symbol']))
         if sizing.get('skip'):
             skip(row, sizing['skip']); continue
+        fl = note(row, s, market)
+        eq_usd = float(equity) if equity else float(s['deposit_usd'])
+        exit_lines, pyr_plan = exit_plan_lines(row, sizing, g['grade'], rs, stage['name'], eq_usd)
         notifications.append(('PUBLIC_SIGNAL:' + row['id'],
                               format_message(row, sizing, regime, rs, priority=bool(o.get('priority')),
                                              grade=g if s['grading'].get('enabled', True) else None,
                                              time_exit=time_exit_bars(row['strategy'], s), stage=stage,
-                                             equity=equity, protect=protect_factor)))
+                                             equity=equity, protect=protect_factor, flags=fl,
+                                             majors=majors_label, exit_lines=exit_lines,
+                                             streak=(streak['n'], risk) if boosted else None)))
         ps['sent'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
                                  'risk_pct': round(sizing['real_risk_pct'], 4),
                                  **({} if equity else {'notional': round(sizing['notional'], 2)}),
                                  'grade': g['grade'], 'score': g['score'], 'side': side, 'entry': row['reference_close'],
-                                 'stop': row['stop'], **note(row, s)}
+                                 'stop': row['stop'], 'regime': regime, 'sig_ms': row['signal_open_ms'],
+                                 'stage': stage['name'], 'take': row.get('take'),
+                                 **({'pyr_plan': pyr_plan} if pyr_plan else {}),
+                                 **({'streak': streak['n']} if boosted else {}), **fl}
         if protect_factor:
             bump(dayc, 'risk_reduced')
         bump(dayc, 'sent'); bump(dayc['sent_by_model'], row['strategy']); bump(dayc['sent_by_grade'], g['grade'])
@@ -1071,6 +1685,11 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     _prune(ps['sent'], now); _prune(ps['virtual'], now); _prune(ps['paper'], now)
     summary = build_summary(ps, now, weights)
     summary['momentum_ls'] = momentum_ls.summary(state, s['momentum_ls'])
+    if s['ranking'].get('enabled', True):
+        summary['ranking'] = rank_models(weights, ps, now, s)
+    summary['exit_modes'] = exit_modes_summary(ps)
+    _n_loss, _fc = failure_counts(ps, now)
+    summary['loss_reasons'] = {'losses': _n_loss, 'counts': _fc}
     daily = build_daily(ps, day_key, day0)
     write_stats(root, day_key, daily, summary, keep_days=int(s.get('stats_keep_days', 90)))
     iso = day_dt.isocalendar()
@@ -1097,8 +1716,12 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         except Exception as e:
             pf_trades = None
             print('PUBLIC portfolio failed:', type(e).__name__)
+    try:
+        notifications.extend(review_notes(ps, market, now, s, pf_trades))
+    except Exception as e:
+        print('PUBLIC review failed:', type(e).__name__)
     report_status = {'state': 'PAUSE' if (halted or tier == 'STOP') else ('REDUCE' if tier == 'REDUCE' else 'OK'),
-                     'protection_off': protection_off,
+                     'protection_off': protection_off, 'majors': majors_label,
                      'paused': sum(1 for m in s['active_models'] if ((weights or {}).get('models', {}).get(m) or {}).get('paused'))}
     if report_days_due(state, now, s):
         try:
