@@ -131,3 +131,8 @@
 
 ## Временное отключение дневной защиты на 11.12.2026 (UTC)
 - `protection.disabled_until` продлён с 2026-12-11T00:00:00Z до 2026-12-12T00:00:00Z (07:00 UTC+7 12.12): до этого момента стопы по дневному убытку (−2%/−3%/−6.7%) не действуют, затем защита включается автоматически. Лимиты риска, плеча, 4 сигнала/день и only-A не менялись.
+
+## Рост депозита (11.12.2026)
+- `public_signals`: `equity_tier`, `early_full_risk`, `limit_entry`, жёсткий потолок 3%, ступень в строке этапа; `size_position(_maker_entry_pct)`; учёт `trailing_runner` (статус `runner`, `r_trail`).
+- `exit_sim`: `atr_series`, `trail_stop`, `simulate_trail`. `bingx_account`: `peak_from_income` (пик только в памяти). `position_watch`: `be_stop`, `pyramid_add/pyramid_hint`, `trail_hint`, публичные свечи.
+- Настройки: `equity_tiers`, `early_full_risk`, `trailing_runner`, `limit_entry`, `position_watch.pyramid_hint/trail_hint`. Тесты: `tests/test_growth_upgrades.py`.

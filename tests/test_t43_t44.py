@@ -262,7 +262,7 @@ class AccountingTests(unittest.TestCase):
         t['symbol'] = 'XRP'
         mk = {('XRP', '1h'): bars}
         v = {'grade': 'A', 'risk_pct': 1.0, 'stage': 'full'}
-        ps.account_modes(v, t, mk, dict(ps.DEFAULTS))
+        ps.account_modes(v, t, mk, dict(ps.DEFAULTS, trailing_runner=dict(ps.DEFAULTS['trailing_runner'], enabled=False)))
         self.assertEqual(v['exit_mode'], 'partial_be')
         self.assertAlmostEqual(v['r'], v['r_pbe'], places=3)
         self.assertIn('r_plain', v); self.assertIn('r_pyr', v)

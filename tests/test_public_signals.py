@@ -7,6 +7,8 @@ H = 3_600_000
 H4 = 4 * H
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H if (DAY := ps.DAY_MS) else 0
 S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False))   # тесты по умолчанию — полный этап
+# легаси-тесты: рыночный вход и без ступеней эквити (новые функции покрыты в test_growth_upgrades.py)
+S = dict(S, limit_entry=dict(ps.DEFAULTS['limit_entry'], enabled=False), equity_tiers=dict(ps.DEFAULTS['equity_tiers'], enabled=False))
 
 
 def row(strategy='OI_PRICE_EXPANSION_PROXY_SHORT_1H', ref=100.0, stop=103.0, take=94.0, symbol='DOGE', rid=None,
