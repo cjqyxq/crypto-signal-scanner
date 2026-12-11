@@ -1,0 +1,34 @@
+{
+  "created_utc": "2026-12-10T00:00:00+00:00",
+  "target_closed": 15,
+  "variants": {
+    "active/PUMP_FADE_SHORT_15M_1H": {
+      "model": "PUMP_FADE_SHORT_15M_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 5,
+      "initial_net_r": 3.29754
+    },
+    "active/VWAP_RANGE_REV_1H": {
+      "model": "VWAP_RANGE_REV_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 46,
+      "initial_net_r": 6.12852
+    },
+    "all_main/PUMP_FADE_SHORT_15M_1H": {
+      "model": "PUMP_FADE_SHORT_15M_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 5,
+      "initial_net_r": 3.2975
+    },
+    "all_main/VWAP_RANGE_REV_1H": {
+      "model": "VWAP_RANGE_REV_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 46,
+      "initial_net_r": 6.1285
+    }
+  }
+}

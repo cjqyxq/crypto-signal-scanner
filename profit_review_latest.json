@@ -1,0 +1,66 @@
+{
+  "source_scan": "2026-12-11T16:53:55.260423+00:00",
+  "target_closed": 15,
+  "variants": [
+    {
+      "model": "VWAP_RANGE_REV_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 46,
+      "initial_net_r": 6.12852,
+      "closed": 46,
+      "net_r": 6.12852,
+      "remaining": 0,
+      "open": 25,
+      "pending": 36,
+      "status": "REVIEW_READY",
+      "positive_now": true
+    },
+    {
+      "model": "PUMP_FADE_SHORT_15M_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 5,
+      "initial_net_r": 3.29754,
+      "closed": 5,
+      "net_r": 3.29754,
+      "remaining": 10,
+      "open": 6,
+      "pending": 6,
+      "status": "COLLECTING",
+      "positive_now": true
+    },
+    {
+      "model": "VWAP_RANGE_REV_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 46,
+      "initial_net_r": 6.1285,
+      "closed": 46,
+      "net_r": 6.1285,
+      "remaining": 0,
+      "open": 25,
+      "pending": 36,
+      "status": "HISTORICAL_REFERENCE",
+      "positive_now": true
+    },
+    {
+      "model": "PUMP_FADE_SHORT_15M_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 5,
+      "initial_net_r": 3.2975,
+      "closed": 5,
+      "net_r": 3.2975,
+      "remaining": 10,
+      "open": 6,
+      "pending": 6,
+      "status": "HISTORICAL_REFERENCE",
+      "positive_now": true
+    }
+  ],
+  "automatic_live_activation": false,
+  "variants_overlap": true,
+  "selection_bias": "Selected after positive results; 15 closes is preliminary review",
+  "historical_reference_excluded_from_progress": true
+}

@@ -1,0 +1,1475 @@
+{
+  "schema_version": 1,
+  "records": [
+    {
+      "id": "OPENEDEN:1h:PUMP_FADE_SHORT_15M_1H:1796979600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "OPENEDEN",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "FIGHTID:15m:PUMP_FADE_SHORT_15M_1H:1796982300000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "FIGHTID",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "RIVER:1h:PUMP_FADE_SHORT_15M_1H:1796979600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "RIVER",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "HEMI:15m:PUMP_FADE_SHORT_15M_1H:1796982300000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "HEMI",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SQD:1h:PUMP_FADE_SHORT_15M_1H:1796979600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "SQD",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AXIS:1h:PUMP_FADE_SHORT_15M_1H:1796979600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "AXIS",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ETH:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ETH",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "1000PEPE:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "1000PEPE",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "XAUT:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "XAUT",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ENA:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ENA",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "DOGE:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "DOGE",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "UMA:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "UMA",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ADA:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ADA",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BLUR:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BLUR",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ZRO:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ZRO",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "TRB:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "TRB",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "DYDX:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "DYDX",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "TIA:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "TIA",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "CRV:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "CRV",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "APE:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "APE",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "JASMY:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "JASMY",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BANANA:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BANANA",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AUCTION:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AUCTION",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "10000SATS:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "10000SATS",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SKYAI:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "SKYAI",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "TRX:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "TRX",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PEOPLE:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PEOPLE",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ALLO:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ALLO",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PONS:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PONS",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "INIT:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "INIT",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "KERNEL:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "KERNEL",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PIEVERSE:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PIEVERSE",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "FF:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "FF",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AKE:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AKE",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AIO:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AIO",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "HEMI:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "HEMI",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "FOGO:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "FOGO",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "YFI:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "YFI",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PI:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PI",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "NMR:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "NMR",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SIREN:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "SIREN",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "YGG:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "YGG",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PAXG:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PAXG",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "YB:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "YB",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ROSE:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ROSE",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AGT:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AGT",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "RLC:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "RLC",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "GWEI:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "GWEI",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "LQTY:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "LQTY",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "LYN:1h:VWAP_RANGE_REV_1H:1796979600000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "LYN",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BTW:1h:RS_LONG_VS_BTC_DOWN_1H:1796979600000",
+      "strategy": "RS_LONG_VS_BTC_DOWN_1H",
+      "symbol": "BTW",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BARD:1h:RS_LONG_VS_BTC_DOWN_1H:1796979600000",
+      "strategy": "RS_LONG_VS_BTC_DOWN_1H",
+      "symbol": "BARD",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BABY:1h:RS_LONG_VS_BTC_DOWN_1H:1796979600000",
+      "strategy": "RS_LONG_VS_BTC_DOWN_1H",
+      "symbol": "BABY",
+      "first_observed_utc": "2026-12-11T10:04:28.858723+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SKYAI:1h:VP_SUPPORT_LONG_1H:1796986800000",
+      "strategy": "VP_SUPPORT_LONG_1H",
+      "symbol": "SKYAI",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SKYAI:15m:PUMP_FADE_SHORT_15M_1H:1796991300000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "SKYAI",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "TAG:15m:PUMP_FADE_SHORT_15M_1H:1796991300000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "TAG",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ETH:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ETH",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "OPENEDEN:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "OPENEDEN",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SUI:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "SUI",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ENA:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ENA",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AVAX:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AVAX",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "WLD:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "WLD",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "RENDER:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "RENDER",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "DOT:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "DOT",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "DYDX:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "DYDX",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BLESS:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BLESS",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "1INCH:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "1INCH",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "FIL:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "FIL",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ATOM:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ATOM",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "COMP:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "COMP",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "RIVER:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "RIVER",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "TURBO:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "TURBO",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PEOPLE:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PEOPLE",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "RUNE:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "RUNE",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PONS:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PONS",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ENSO:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ENSO",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "NOT:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "NOT",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "XMR:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "XMR",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SAND:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "SAND",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SYN:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "SYN",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ASTER:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ASTER",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PENGU:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PENGU",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "NEO:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "NEO",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BEAT:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BEAT",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SQD:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "SQD",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "TRIA:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "TRIA",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ICNT:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ICNT",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "GWEI:1h:VWAP_RANGE_REV_1H:1796986800000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "GWEI",
+      "first_observed_utc": "2026-12-11T12:32:21.011585+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "EVAA:15m:PUMP_FADE_SHORT_15M_1H:1796993100000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "EVAA",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PORTAL:1h:PUMP_FADE_SHORT_15M_1H:1796990400000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "PORTAL",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PONS:15m:PUMP_FADE_SHORT_15M_1H:1796993100000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "PONS",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "XRP:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "XRP",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "LTC:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "LTC",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ETHFI:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ETHFI",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "CRV:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "CRV",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "LDO:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "LDO",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PENDLE:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PENDLE",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "WLFI:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "WLFI",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "1000BONK:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "1000BONK",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "CHIP:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "CHIP",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BANK:1h:VWAP_RANGE_REV_1H:1796990400000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BANK",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PHAROS:1h:RS_LONG_VS_BTC_DOWN_1H:1796990400000",
+      "strategy": "RS_LONG_VS_BTC_DOWN_1H",
+      "symbol": "PHAROS",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BARD:1h:RS_LONG_VS_BTC_DOWN_1H:1796990400000",
+      "strategy": "RS_LONG_VS_BTC_DOWN_1H",
+      "symbol": "BARD",
+      "first_observed_utc": "2026-12-11T13:02:07.163362+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BTC:1h:VP_SUPPORT_LONG_1H:1797001200000",
+      "strategy": "VP_SUPPORT_LONG_1H",
+      "symbol": "BTC",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PENGU:1h:VP_SUPPORT_LONG_1H:1797001200000",
+      "strategy": "VP_SUPPORT_LONG_1H",
+      "symbol": "PENGU",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AT:15m:PUMP_FADE_SHORT_15M_1H:1797006600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "AT",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "RIVER:15m:PUMP_FADE_SHORT_15M_1H:1797006600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "RIVER",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "FF:15m:PUMP_FADE_SHORT_15M_1H:1797006600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "FF",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PONS:15m:PUMP_FADE_SHORT_15M_1H:1797006600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "PONS",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "CAP:15m:PUMP_FADE_SHORT_15M_1H:1797006600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "CAP",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PREDICT:15m:PUMP_FADE_SHORT_15M_1H:1797006600000",
+      "strategy": "PUMP_FADE_SHORT_15M_1H",
+      "symbol": "PREDICT",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AVAX:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AVAX",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "OPENEDEN:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "OPENEDEN",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "LDO:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "LDO",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "RENDER:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "RENDER",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "JTO:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "JTO",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ETC:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ETC",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ORDI:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ORDI",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ETHFI:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ETHFI",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BCH:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BCH",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "DYDX:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "DYDX",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "OP:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "OP",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BLESS:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BLESS",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "FIL:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "FIL",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ALGO:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ALGO",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "JASMY:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "JASMY",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "CRV:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "CRV",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ENS:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ENS",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ATOM:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ATOM",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "IMX:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "IMX",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "PENDLE:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "PENDLE",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AUCTION:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AUCTION",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "AKE:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "AKE",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "XPL:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "XPL",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "SAND:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "SAND",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "TURBO:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "TURBO",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "LIGHTER:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "LIGHTER",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "GRAMTON:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "GRAMTON",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "BEAT:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "BEAT",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ELSA:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ELSA",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "KITE:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "KITE",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "NOT:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "NOT",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "GTA6:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "GTA6",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "YB:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "YB",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "ERA:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "ERA",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "S:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "S",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    },
+    {
+      "id": "MORPHO:1h:VWAP_RANGE_REV_1H:1797001200000",
+      "strategy": "VWAP_RANGE_REV_1H",
+      "symbol": "MORPHO",
+      "first_observed_utc": "2026-12-11T16:53:55.259445+00:00",
+      "cohort": "SOURCES_INCOMPLETE",
+      "source_statuses": {},
+      "source_snapshot_utc": null,
+      "source_only_not_directional": true
+    }
+  ]
+}
