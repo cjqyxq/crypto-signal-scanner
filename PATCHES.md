@@ -125,3 +125,6 @@
 - `fees` (taker 0.05% + проскальзывание 0.05% на сторону) в `size_position`; в сообщении «риск с комиссией».
 - `position_watch.py`: алерты по открытым позициям (нет стопа, плечо >10×, +1R, близко к ликвидации); `bingx_account`: allowlist + `/trade/openOrders` (GET), расширенный `parse_positions_detail`; в scanner — строка `position_watch:` без данных счёта.
 - Тесты: tests/test_account_features.py (34); ожидания «риск $…» → «риск с комиссией $…».
+
+## Алерт «Кандидат на повышение» для paper-моделей (11.12.2026)
+- `promotion_alert.py` + вызов в `prepare`; настройки `promotion_alert`; тесты `tests/test_promotion_alert.py`.
