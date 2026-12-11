@@ -112,7 +112,24 @@ DEFAULTS = {
     'promotion_alert': {'enabled': True, 'min_trades': 20, 'min_pf': 1.3, 'min_total_r': 0.0, 'min_r_without_best_day': 0.0,
                         'max_alerts_per_model': 5},
     'position_watch': {'enabled': True, 'alert_no_stop': True, 'max_leverage': 10.0, 'r_multiple': 1.0, 'liq_proximity': 0.3,
-                       'max_alerts_per_day': 6, 'min_age_min': 3, 'price_timeout_calls': 8},
+                       'max_alerts_per_day': 6, 'min_age_min': 3, 'price_timeout_calls': 8,
+                       # пирамидинг-подсказка: позиция ≥ +1R и стоп в БУ или дальше → «можно добавить», общий риск ≤ исходного
+                       'pyramid_hint': True, 'max_add_fraction': 1.0,
+                       # подсказка трейлинг-стопа после +1R: лучшая цена ∓ trailing_runner.atr_mult×ATR(trail_frame), шаг ≥ alert_step_r
+                       'trail_hint': True, 'trail_frame': '1h'},
+    # ступени риска от эквити BingX (после разгона): <100$ → 2%, 100–150$ → 2.5%, >150$ → 3%; просадка ≥15% от пика → на ступень ниже.
+    # Пик восстанавливается в памяти из истории дохода BingX (GET) и никуда не сохраняется; нет истории → нижняя ступень.
+    'equity_tiers': {'enabled': True, 'bounds_usd': [100.0, 150.0], 'risk_pct': [2.0, 2.5, 3.0], 'drawdown_step_down_pct': 15.0,
+                     'hard_cap_pct': 3.0, 'peak_lookback_days': 30},
+    # ранний полный риск: A-сигналы этих моделей получают risk_pct уже после min_ramp_trades засчитанных сделок разгона
+    'early_full_risk': {'enabled': True, 'models': ['OI_PRICE_EXPANSION_PROXY_SHORT_1H'], 'grades': ['A'], 'min_ramp_trades': 5,
+                        'risk_pct': 2.0},
+    # трейлинг остатка после частичной фиксации на +1R: без выхода по времени, стоп = лучшая цена ∓ atr_mult×ATR(atr_period)
+    'trailing_runner': {'enabled': True, 'atr_mult': 2.0, 'atr_period': 14, 'max_runner_bars': {'15m': 192, '1h': 96, '4h': 48},
+                        'keep_take': False, 'alert_step_r': 0.5},
+    # лимитный post-only вход чуть лучше рынка: отступ = atr_frac×ATR в пределах [min_offset_pct; max_offset_pct] % цены
+    'limit_entry': {'enabled': True, 'atr_frac': 0.1, 'min_offset_pct': 0.05, 'max_offset_pct': 0.1, 'maker_fee_pct': 0.02,
+                    'valid_bars': 2},
     # исключение из only_a_signals: SHORT грейда B при режиме BTC 4H из regimes отправляется live с урезанным риском (≤ risk_cap_pct) и плечом ≤ max_leverage
     'b_short_transition': {'enabled': True, 'regimes': ['TRANSITION'], 'risk_cap_pct': 1.0, 'max_leverage': 5},
     'pump_fade': {'enabled': True, 'pump_min_pct': 15.0, 'pump_min_hours': 2, 'pump_max_hours': 8, 'min_quote_volume_usd': 300000,
@@ -160,7 +177,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert', 'equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry')
 
 
 def _deep(base, over):
@@ -281,8 +298,13 @@ def size_position(entry, stop, side, settings, contract=None):
     fcfg = settings.get('fees') or DEFAULTS['fees']
     if fcfg.get('enabled', True):
         taker = float(fcfg.get('taker_fee_pct', 0.05)) / 100
-        fee_frac = 2 * taker                                                    # вход + выход по стопу (объём выхода ≈ объёму входа)
-        cost = fee_frac + 2 * float(fcfg.get('slippage_pct', 0.05)) / 100
+        slip = float(fcfg.get('slippage_pct', 0.05)) / 100
+        if settings.get('_maker_entry_pct') is not None:                       # лимитный вход: maker на входе, без проскальзывания входа
+            fee_frac = float(settings['_maker_entry_pct']) / 100 + taker
+            cost = fee_frac + slip
+        else:
+            fee_frac = 2 * taker                                                # вход + выход по стопу (объём выхода ≈ объёму входа)
+            cost = fee_frac + 2 * slip
     else:
         fee_frac = None
         cost = float(settings['cost_pct']) / 100
@@ -382,7 +404,7 @@ def sizing_line(sizing, settings, base, equity, margins):
 
 
 def format_message(row, sizing, regime, settings, priority=False, grade=None, time_exit=None, stage=None, equity=None,
-                   protect=None, flags=None, majors=None, exit_lines=None, streak=None, b_tag=None):
+                   protect=None, flags=None, majors=None, exit_lines=None, streak=None, b_tag=None, limit=None, early=None):
     side = row['side'].upper()
     mark = f" [{grade['grade']}]" if grade else ''
     if b_tag:                                       # исключение «B-шорт в TRANSITION»: явная пометка в заголовке
@@ -399,11 +421,18 @@ def format_message(row, sizing, regime, settings, priority=False, grade=None, ti
     weight = f"вес {risk_pct:g}% риска" + (' · ⭐ приоритет' if priority else '')
     lines = [head,
              f"{base}-USDT · {row['frame']}",
-             f"Вход ≈ {fmt(ref)} (открытие следующей свечи; рынком или лимиткой рядом)",
+             (f"Вход: лимит post-only {fmt(limit['price'])} ({'−' if side == 'LONG' else '+'}{limit['offset_pct']:.2f}% к {fmt(ref)}; "
+              f"maker {limit['maker_pct']:g}% вместо {limit['taker_pct']:g}% — комиссия ≈ вдвое ниже) · "
+              f"отмена, если не исполнится за {limit['valid_bars']} св. {row['frame']}" if limit else
+              f"Вход ≈ {fmt(ref)} (открытие следующей свечи; рынком или лимиткой рядом)"),
              f"Стоп: {fmt(stop)} ({sgn}{sizing['stop_pct']:.2f}% от входа)",
              (f"Тейк: {fmt(take)}{rr}" if take else 'Тейк: нет'),
              sizing_line(sizing, settings, base, equity, margins),
              leverage_line(sizing)]
+    if limit and limit.get('market'):
+        mk = limit['market']
+        lines.append(f"По рынку (если лимит не исполнился): позиция ${mk['notional']:.2f}, риск с комиссией "
+                     f"${mk['real_risk_usd']:.2f} ({mk['real_risk_pct']:.2f}%)")
     if sizing.get('capped'):
         lines.append(f"⚠️ Позиция ограничена плечом {sizing['leverage']:g}× (по плану нужно "
                      f"{sizing['needed_leverage']:.1f}×): риск ${sizing['real_risk_usd']:.2f} вместо ${sizing['risk_usd']:.2f}")
@@ -414,7 +443,7 @@ def format_message(row, sizing, regime, settings, priority=False, grade=None, ti
     if b_tag:
         lines.append(f"⚠️ Исключение: грейд B, SHORT при BTC 4H {b_tag['regime']} — риск ограничен {b_tag['risk']:g}%, плечо ≤ {b_tag['lev']:g}×")
     if stage:
-        lines.append(stage_line(stage, settings))
+        lines.append(stage_line(stage, settings) + (f" · ранний полный риск {early:g}% (A, ≥5 сделок разгона)" if early else ''))
     ext = flags_line(flags)
     if ext:
         lines.extend(ext)
@@ -488,6 +517,23 @@ def account_modes(v, t, market, s):
     pick = {'partial_be': rb, 'plain': rp, 'pyramiding': ry if ry is not None else rp}.get(mode, rb)
     v['r'] = round(float(pick), 6)
     v['exit_mode'] = mode if (mode != 'pyramiding' or ry is not None) else 'plain'
+    tcfg = s.get('trailing_runner') or {}
+    if mode == 'partial_be' and tcfg.get('enabled'):
+        try:
+            rt = exit_sim.simulate_trail(t, bars, s['partial_be'], tcfg)
+        except Exception:
+            rt = None
+        if rt is not None:
+            r_t, done, exit_ms, ran = rt
+            v['r_trail'] = round(float(r_t), 4)
+            v['r'] = round(float(r_t), 6)
+            v['exit_mode'] = 'partial_trail'
+            if ran:
+                v['exit_reason'] = 'trail'
+            if done:
+                v['closed_ms'] = int(exit_ms)
+            else:
+                v['status'] = 'runner'                      # остаток ещё тянется трейлингом — исход не финальный
 
 
 def update_outcomes(book, index, now, market=None, s=None):
@@ -501,12 +547,17 @@ def update_outcomes(book, index, now, market=None, s=None):
         if t is None:
             continue
         if t.get('status') == 'closed' and isinstance(t.get('net_r'), (int, float)):
+            was_runner = v.get('status') == 'runner'
             v['status'] = 'closed'
             v['r'] = float(t['net_r'])
             v['closed_ms'] = int(t['exit_ms']) if isinstance(t.get('exit_ms'), int) else now
             v['exit_reason'] = t.get('reason')
             if market is not None and s is not None:
                 account_modes(v, t, market, s)
+                if was_runner and v.get('status') != 'runner' and v.get('exit_mode') != 'partial_trail':
+                    v['status'] = 'runner'                  # свечей для пересчёта раннера нет — ждём следующего прогона
+                    if now - v.get('closed_ms', now) > 7 * DAY_MS:
+                        v['status'] = 'closed'
         elif t.get('status') == 'invalid':
             del book[sid]
 
@@ -734,7 +785,7 @@ def weekly_summary_text(weights, summary=None, stage_text=None):
             lines.extend(promotion_lines(summary['promotion'], DEFAULTS))
         em = summary.get('exit_modes')
         if em:
-            parts = [f"{k}: {em[k]['total_r']:+.1f}R, PF {em[k]['pf']:.2f}" for k in ('plain', 'partial_be', 'pyramiding') if k in em and em[k]['n']]
+            parts = [f"{k}: {em[k]['total_r']:+.1f}R, PF {em[k]['pf']:.2f}" for k in ('plain', 'partial_be', 'partial_trail', 'pyramiding') if k in em and em[k]['n']]
             lines.append(f"⚖️ Режимы выхода (закрытые A-сигналы, n={em['n']}): " + ' | '.join(parts))
         lr = summary.get('loss_reasons') or {}
         if lr.get('losses'):
@@ -921,8 +972,63 @@ def streak_info(ps, acct, s, now, day_pct, tier, halted, pf_trades=None):
     return {'n': n, 'active': n >= int(cfg.get('wins', 3)) and not blocked, 'source': source, 'blocked': blocked}
 
 
-def boosted_risk(risk, cfg):
-    return min(float(risk) * float(cfg.get('factor', 1.5)), float(cfg.get('max_risk_pct', 2.5)))
+def boosted_risk(risk, cfg, cap=None):
+    return min(float(risk) * float(cfg.get('factor', 1.5)), float(cap if cap is not None else cfg.get('max_risk_pct', 2.5)))
+
+
+def equity_tier(cfg, equity, peak):
+    """Ступень риска от эквити (только в памяти): {'idx','risk','stepped_down','peak_known'} или None (выключено/нет эквити).
+    idx 0: < bounds[0]; idx 1: bounds[0]..bounds[1]; idx 2: > bounds[1]. Просадка от пика ≥ drawdown_step_down_pct → на ступень ниже.
+    Пик неизвестен → нижняя ступень (без повышения)."""
+    if not cfg or not cfg.get('enabled') or not equity or float(equity) <= 0:
+        return None
+    eq = float(equity)
+    bounds = [float(x) for x in cfg.get('bounds_usd', [100.0, 150.0])]
+    risks = [float(x) for x in cfg.get('risk_pct', [2.0, 2.5, 3.0])]
+    idx = 0
+    for i, bnd in enumerate(bounds):
+        if (eq >= bnd) if i == 0 else (eq > bnd):
+            idx = i + 1
+    idx = min(idx, len(risks) - 1)
+    stepped, known = False, isinstance(peak, (int, float)) and peak > 0
+    if not known:
+        idx = 0
+    elif (float(peak) - eq) / float(peak) * 100 >= float(cfg.get('drawdown_step_down_pct', 15.0)) and idx > 0:
+        idx, stepped = idx - 1, True
+    return {'idx': idx, 'risk': risks[idx], 'stepped_down': stepped, 'peak_known': known}
+
+
+def early_full_risk(cfg, model, grade, stage):
+    """Ранний полный риск (напр. OI A после 5 сделок разгона): risk_pct или None."""
+    if not cfg or not cfg.get('enabled') or stage.get('name') != 'ramp':
+        return None
+    if model not in (cfg.get('models') or []) or grade not in (cfg.get('grades') or ['A']):
+        return None
+    if int(stage.get('count') or 0) < int(cfg.get('min_ramp_trades', 5)):
+        return None
+    return float(cfg.get('risk_pct', 2.0))
+
+
+def limit_entry(row, s, bars=None):
+    """Лимитный post-only вход: {'price','offset_pct','maker_pct','taker_pct','valid_bars'} или None.
+    Отступ = atr_frac×ATR(14) по свечам ТФ модели, в пределах [min_offset_pct; max_offset_pct] % цены (нет ATR → min)."""
+    cfg = s.get('limit_entry') or {}
+    if not cfg.get('enabled'):
+        return None
+    ref = float(row['reference_close'])
+    side = 1 if row['side'].upper() == 'LONG' else -1
+    lo, hi = float(cfg.get('min_offset_pct', 0.05)), float(cfg.get('max_offset_pct', 0.1))
+    off = lo
+    if bars and len(bars) >= 15 and cfg.get('atr_frac'):
+        atr = exit_sim.atr_series(bars[-60:], 14)[-1]
+        if atr:
+            off = min(max(float(cfg['atr_frac']) * atr / ref * 100, lo), hi)
+    price = ref * (1 - side * off / 100)
+    if (side == 1 and price <= float(row['stop'])) or (side == -1 and price >= float(row['stop'])):
+        return None
+    taker = float((s.get('fees') or DEFAULTS['fees']).get('taker_fee_pct', 0.05))
+    return {'price': price, 'offset_pct': off, 'maker_pct': float(cfg.get('maker_fee_pct', 0.02)), 'taker_pct': taker,
+            'valid_bars': int(cfg.get('valid_bars', 2))}
 
 
 def _qty(x):
@@ -1093,6 +1199,9 @@ def exit_modes_summary(ps, days=45):
     py = [v['r_pyr'] for v in rows if 'r_pyr' in v]
     if py:
         out['pyramiding'] = pf_stats(py)
+    tr = [v['r_trail'] for v in rows if 'r_trail' in v]
+    if tr:
+        out['partial_trail'] = pf_stats(tr)
     return out
 
 
@@ -1313,7 +1422,14 @@ def stage_line(stage, s=None):
     cap = f"{float(stage.get('cap', (s or {}).get('risk_pct', 0))):g}%"
     if stage['name'] == 'ramp':
         return f"Этап: разгон {stage['count']}/{stage['threshold']}, риск до {cap}"
-    return f"Этап: полный риск (≥{stage['threshold']} закрытых), риск до {cap}"
+    tier = ''
+    if stage.get('tier') is not None:
+        tier = f" · ступень {float(stage['tier']):g}%"
+        if stage.get('tier_down'):
+            tier += ' (на ступень ниже: просадка от пика)'
+        elif stage.get('tier_peak_known') is False:
+            tier += ' (пик неизвестен — нижняя ступень)'
+    return f"Этап: полный риск (≥{stage['threshold']} закрытых), риск до {cap}{tier}"
 
 
 def frame_of_model(model):
@@ -1600,6 +1716,17 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     stage['cap'] = float(s['risk_pct'])
     deposit_public = s['deposit_usd']                # в публичные файлы идёт только настройка, не эквити счёта
     equity = acct.get('equity') if acct else None
+    # ступени риска от эквити (только полный этап; пик — в памяти из истории дохода BingX, в файлы/state не попадает)
+    cap_public = stage['cap']
+    etcfg = s.get('equity_tiers') or {}
+    eq_tier = equity_tier(etcfg, equity, acct.get('peak_equity') if acct else None) if stage['name'] != 'ramp' else None
+    tier_factor = (eq_tier['risk'] / float(s['risk_pct'])) if (eq_tier and float(s['risk_pct']) > 0) else 1.0
+    hard_cap = float(etcfg.get('hard_cap_pct', 3.0)) if etcfg.get('enabled') else None
+    if eq_tier:
+        stage['tier'] = eq_tier['risk']
+        stage['tier_down'] = eq_tier['stepped_down']
+        stage['tier_peak_known'] = eq_tier['peak_known']
+        stage['cap'] = round(min(float(stage['cap']) * tier_factor, hard_cap or 1e9), 4)
     if equity:
         s = dict(s, deposit_usd=round(float(equity), 2))       # размер позиции от реального эквити
     open_syms = (acct.get('open_symbols') if acct else None) or set()
@@ -1789,18 +1916,40 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         if row['strategy'] in low_priority and n_low_today >= int(s.get('low_priority_max_per_day', 2)):
             skip(row, f"LOW_PRIORITY_SLOTS_RESERVED_{int(s.get('low_priority_max_per_day', 2))}"); continue
         risk = float(o.get('risk_pct', s['risk_pct'])) * (protect_factor or 1.0)
+        if eq_tier and row['strategy'] not in low_priority and not b_exc:
+            risk *= tier_factor                      # ступень эквити: веса масштабируются как risk_pct (2% → 2.5% / 3%)
+        efr = early_full_risk(s.get('early_full_risk'), row['strategy'], g['grade'], stage)
+        if efr:
+            risk = max(risk, efr * (protect_factor or 1.0))
         boosted = bool(streak['active'] and not protect_factor)
         if boosted:
-            risk = boosted_risk(risk, s['streak_boost'])
+            risk = boosted_risk(risk, s['streak_boost'], cap=(hard_cap if eq_tier else None))
         if row['strategy'] in low_priority:          # низкоприоритетные live-модели: никогда выше своего капа (в т.ч. после бонуса серии)
             risk = min(risk, float(low_priority[row['strategy']]), float(s['low_priority_models'].get(row['strategy'], 1e9)))
         lev_max = leverage_max(s, g['grade'])
         if b_exc:                                    # B-шорт в TRANSITION: риск ≤ cap (после буста/защиты), плечо ≤ max_leverage
             risk = min(risk, float(bcfg.get('risk_cap_pct', 1.0)))
             lev_max = min(lev_max, float(bcfg.get('max_leverage', 5)))
+        if hard_cap:
+            risk = min(risk, hard_cap)               # жёсткий потолок риска на сделку (включая бонус серии)
+        risk = round(risk, 4)
         rs = dict(s, risk_pct=risk, max_leverage=lev_max, _symbol=row['symbol'])
         sizing = size_position(row['reference_close'], row['stop'], row['side'].upper(), rs,
                                contracts.get(row['symbol']))
+        lim = None
+        if not sizing.get('skip'):
+            try:
+                lim = limit_entry(row, s, market.get((row['symbol'], row['frame'])) if isinstance(market, dict) else None)
+            except Exception:
+                lim = None
+            if lim:
+                lsz = size_position(lim['price'], row['stop'], row['side'].upper(), dict(rs, _maker_entry_pct=lim['maker_pct']),
+                                    contracts.get(row['symbol']))
+                if lsz.get('skip'):
+                    lim = None
+                else:
+                    lim['market'] = sizing           # запасной вариант «по рынку» (тейкер)
+                    sizing = lsz
         if sizing.get('skip'):
             skip(row, sizing['skip']); continue
         fl = note(row, s, market)
@@ -1813,7 +1962,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                                              equity=equity, protect=protect_factor, flags=fl,
                                              majors=majors_label, exit_lines=exit_lines,
                                              streak=(streak['n'], risk) if boosted else None,
-                                             b_tag=({'regime': regime, 'risk': risk, 'lev': lev_max} if b_exc else None))))
+                                             b_tag=({'regime': regime, 'risk': risk, 'lev': lev_max} if b_exc else None),
+                                             limit=lim, early=efr)))
         ps['sent'][row['id']] = {'ts': now, 'strategy': row['strategy'], 'symbol': row['symbol'],
                                  'risk_pct': round(sizing['real_risk_pct'], 4),
                                  **({} if equity else {'notional': round(sizing['notional'], 2)}),
@@ -1930,7 +2080,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
               'halted': halted, 'protection_tier': None if acct_day else tier, 'skips_this_run': skips, 'live_orders': False,
               'cvd': CVD_PROVIDER.summary() if CVD_PROVIDER else None,
               'funding': {'symbols': len(FUNDING or {}), 'enforce_live': bool(s['funding_filter'].get('enforce_live'))},
-              'risk_stage': dict(stage, count=None) if stage.get('source') == 'account' else dict(stage),
+              'risk_stage': {k: v for k, v in dict(stage, cap=cap_public, **({'count': None} if stage.get('source') == 'account' else {})).items()
+                             if not k.startswith('tier')},
               'account': {'used': bool(acct), 'equity_sizing': bool(equity), 'positions_filter': bool(open_syms is not None and acct and acct.get('open_symbols') is not None),
                           'daily_pnl': acct_day, 'ramp_source': stage.get('source')}}
     try:

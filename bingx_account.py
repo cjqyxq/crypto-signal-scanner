@@ -202,6 +202,19 @@ def parse_date_ms(text):
         return 0
 
 
+def peak_from_income(equity, unrealized, rows):
+    """Пик эквити за окно истории дохода (только в памяти): кривая = кумулятив REALIZED_PNL+TRADING_FEE+FUNDING_FEE
+    (переводы/депозиты не учитываются), текущая точка = сумма + нереализованный PnL. peak = equity + (max − текущая)."""
+    trade = sorted(((int(_f(r.get('time'), 0)), _f(r.get('income'))) for r in rows
+                    if r.get('incomeType') in ('REALIZED_PNL', 'TRADING_FEE', 'FUNDING_FEE')), key=lambda x: x[0])
+    cum, top = 0.0, 0.0
+    for _, v in trade:
+        cum += v
+        top = max(top, cum)
+    now = cum + float(unrealized or 0.0)
+    return float(equity) + max(top, now) - now
+
+
 def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
     """Моментальный снимок аккаунта (только в памяти). Каждая часть независима и может не получиться.
 
@@ -209,7 +222,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
      'equity','open_symbols','pnl_today','closed_trades'}"""
     out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None, 'open_orders': None,
            'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None,
-           'positions': None, 'trades': None, 'balance_raw': None, 'positions_raw': None}
+           'positions': None, 'trades': None, 'balance_raw': None, 'positions_raw': None, 'peak_equity': None}
     if not cfg.get('enabled', True):
         out['reason'] = 'disabled'
         return out
@@ -315,6 +328,23 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
         since = parse_date_ms(cfg.get('count_trades_since', ''))
         if since and out['pnl_prev'] is not None:
             out['pnl_since'] = part('report_total', lambda: income_sum(since, day0 - 1))
+    if cfg.get('peak_lookback_days') and out['equity'] is not None:
+        # пик торговой кривой — только в памяти (никуда не пишется): из REALIZED_PNL+комиссий+funding без переводов
+        lo = max(parse_date_ms(cfg.get('count_trades_since', '')), now_ms - int(cfg['peak_lookback_days']) * DAY_MS)
+
+        def income_rows():
+            rows_all, t = [], lo
+            while t < now_ms:
+                end = min(t + 7 * DAY_MS - 1, now_ms)
+                rows = client.get('/openApi/swap/v2/user/income', {'startTime': t, 'endTime': end, 'limit': 1000})
+                rows_all.extend(r for r in (rows or []) if isinstance(r, dict))
+                t = end + 1
+                if t < now_ms:
+                    sleep(0.25)
+            return rows_all
+        rows = part('peak', income_rows)
+        if rows is not None:
+            out['peak_equity'] = peak_from_income(out['equity'], out['unrealized'] or 0.0, rows)
     good = [k for k, v in out['parts'].items() if v == 'ok']
     out['ok'] = bool(good)
     bad = {k: v for k, v in out['parts'].items() if v != 'ok'}

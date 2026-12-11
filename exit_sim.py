@@ -141,3 +141,88 @@ def simulate(t, bars, mode, pbe=None, pyr=None, risk_pct=None, stage='full'):
                         stop = l1
                     pending = mv2
     return None
+
+
+TRAIL = {'atr_mult': 2.0, 'atr_period': 14, 'max_runner_bars': {'15m': 192, '1h': 96, '4h': 48}, 'keep_take': False}
+
+
+def atr_series(bars, period=14):
+    """ATR по Уайлдеру для каждого бара (None, пока данных меньше period)."""
+    out, prev, atr, trs = [], None, None, []
+    for b in bars:
+        tr = b['h'] - b['l'] if prev is None else max(b['h'] - b['l'], abs(b['h'] - prev), abs(b['l'] - prev))
+        prev = b['c']
+        if atr is None:
+            trs.append(tr)
+            if len(trs) >= period:
+                atr = sum(trs[-period:]) / period
+        else:
+            atr = (atr * (period - 1) + tr) / period
+        out.append(atr)
+    return out
+
+
+def trail_stop(best, atr, side, mult, floor):
+    """Трейлинг-стоп: лучшая цена ∓ mult×ATR, но не хуже floor (БУ/текущего стопа)."""
+    lvl = best - side * mult * atr
+    return max(lvl, floor) if side == 1 else min(lvl, floor)
+
+
+def simulate_trail(t, bars, pbe=None, trail=None):
+    """Частичная фиксация + трейлинг остатка: (R, done, exit_ms, runner) или None; runner=True, если был +1R.
+    До +1R — как журнал (стоп/тейк/выход по времени = результат plain). После частичной фиксации остаток НЕ закрывается
+    по времени: стоп в БУ, затем тянется за лучшей ценой на atr_mult×ATR (вступает со следующего бара), тейк — только при
+    keep_take. done=False — раннер ещё открыт на последней доступной свече (R посчитан по её закрытию)."""
+    if t.get('status') != 'closed' or not isinstance(t.get('net_r'), (int, float)):
+        return None
+    side = 1 if t['side'] == 'LONG' else -1
+    ent, stop0, take = float(t['entry']), float(t['stop']), float(t['take'])
+    risk = abs(ent - stop0)
+    if risk <= 0:
+        return None
+    step = STEPS[t['frame']]
+    pbe = dict(PBE, **(pbe or {}))
+    tr = dict(TRAIL, **(trail or {}))
+    allb = sorted((x for x in (bars or [])), key=lambda x: x['t'])
+    idx = {x['t']: i for i, x in enumerate(allb)}
+    if t['entry_ms'] not in idx or (t['exit_ms'] - step) not in idx:
+        return None
+    i0, i_end = idx[t['entry_ms']], idx[t['exit_ms'] - step]
+    unit = 1.0 / risk
+    frac = float(pbe['fraction'])
+    trig = level(ent, stop0, side, float(pbe['trigger_r']))
+    i_trig = None
+    for i in range(i0, i_end + 1):
+        b = allb[i]
+        if (b['l'] <= stop0) if side == 1 else (b['h'] >= stop0):
+            break                                                     # стоп раньше/вместе с триггером — консервативно
+        if (b['h'] >= trig) if side == 1 else (b['l'] <= trig):
+            i_trig = i
+            break
+    if i_trig is None:
+        return float(t['net_r']), True, int(t['exit_ms']), False      # +1R не было — исход журнала
+    banked = frac * unit * _net(side, ent, _out(trig, side))
+    q = (1 - frac) * unit
+    atrs = atr_series(allb, int(tr['atr_period']))
+    mult = float(tr['atr_mult'])
+    stop = be_price(ent, side)
+    b = allb[i_trig]
+    best = b['h'] if side == 1 else b['l']
+    if atrs[i_trig]:
+        stop = trail_stop(best, atrs[i_trig], side, mult, stop)
+    lim = (tr.get('max_runner_bars') or {})
+    max_bars = int(lim.get(t['frame'], 96)) if isinstance(lim, dict) else int(lim)
+    for i in range(i_trig + 1, len(allb)):
+        b = allb[i]
+        if (b['l'] <= stop) if side == 1 else (b['h'] >= stop):
+            raw = min(b['o'], stop) if side == 1 else max(b['o'], stop)
+            return banked + q * _net(side, ent, _out(raw, side)), True, b['t'] + step, True
+        if tr.get('keep_take') and ((b['h'] >= take) if side == 1 else (b['l'] <= take)):
+            return banked + q * _net(side, ent, _out(take, side)), True, b['t'] + step, True
+        if i - i_trig >= max_bars:
+            return banked + q * _net(side, ent, _out(b['c'], side)), True, b['t'] + step, True
+        best = max(best, b['h']) if side == 1 else min(best, b['l'])
+        if atrs[i]:
+            stop = trail_stop(best, atrs[i], side, mult, stop)
+    last = allb[-1]
+    return banked + q * _net(side, ent, _out(last['c'], side)), False, last['t'] + step, True

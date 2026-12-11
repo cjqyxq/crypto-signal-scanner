@@ -1099,7 +1099,7 @@ def main():
     # BTC-4H-regime and min-stop filters, position sizing and a daily loss guard.
     # PUBLIC: READ-ONLY аккаунт BingX (только подписанные GET по allowlist; данные только в памяти, в лог — лишь статус)
     _pub_s2=public_signals.load_settings(ROOT)
-    _acct=bingx_account.snapshot(dict(_pub_s2['account'],watch_orders=bool((_pub_s2.get('position_watch') or {}).get('enabled',True))),os.environ,int(time.time()*1000),report_days=public_signals.report_days_due(state,int(time.time()*1000),_pub_s2))
+    _acct=bingx_account.snapshot(dict(_pub_s2['account'],watch_orders=bool((_pub_s2.get('position_watch') or {}).get('enabled',True)),peak_lookback_days=(int((_pub_s2.get('equity_tiers') or {}).get('peak_lookback_days',30)) if (_pub_s2.get('equity_tiers') or {}).get('enabled') else 0)),os.environ,int(time.time()*1000),report_days=public_signals.report_days_due(state,int(time.time()*1000),_pub_s2))
     public_signals.ACCOUNT=_acct
     print(bingx_account.status_line(_acct))
     notifications,public_signals_report=public_signals.prepare(
