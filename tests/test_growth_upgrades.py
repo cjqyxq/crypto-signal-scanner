@@ -15,8 +15,8 @@ from test_bingx_account import S as SA, NOW, H, acct, row
 
 OI = 'OI_PRICE_EXPANSION_PROXY_SHORT_1H'
 VWAP_LP = 'ROLLING_VWAP_REV_SHORT_15M'
-ET = ps.DEFAULTS['equity_tiers']
-NO_LIMIT = dict(SA, limit_entry=dict(ps.DEFAULTS['limit_entry'], enabled=False))
+ET = dict(ps.DEFAULTS['equity_tiers'], enabled=True)
+NO_LIMIT = dict(SA, early_full_risk=dict(ps.DEFAULTS['early_full_risk'], enabled=True), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False), equity_tiers=dict(ps.DEFAULTS['equity_tiers'], enabled=True), limit_entry=dict(ps.DEFAULTS['limit_entry'], enabled=False))
 
 
 def prep(rows, account, settings=None, state=None):
@@ -101,7 +101,7 @@ class TierTests(unittest.TestCase):
 
 class EarlyOiTests(unittest.TestCase):
     def test_oi_a_gets_2pct_after_5(self):
-        cfg = ps.DEFAULTS['early_full_risk']
+        cfg = dict(ps.DEFAULTS['early_full_risk'], enabled=True)
         self.assertEqual(ps.early_full_risk(cfg, OI, 'A', {'name': 'ramp', 'count': 5}), 2.0)
         self.assertIsNone(ps.early_full_risk(cfg, OI, 'A', {'name': 'ramp', 'count': 4}))
         self.assertIsNone(ps.early_full_risk(cfg, OI, 'B', {'name': 'ramp', 'count': 7}))
@@ -308,7 +308,7 @@ class DefaultsTests(unittest.TestCase):
         self.assertEqual(s['trailing_runner']['atr_mult'], 2.0)
         self.assertEqual(s['limit_entry']['maker_fee_pct'], 0.02)
         for k in ('equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry'):
-            self.assertTrue(s[k]['enabled'])
+            self.assertTrue(s[k]['enabled']) if k not in ('equity_tiers', 'early_full_risk') else self.assertFalse(s[k]['enabled'])
         self.assertEqual(s['low_priority_models'][VWAP_LP], 1.0)
         self.assertEqual(s['b_short_transition']['risk_cap_pct'], 1.0)
         self.assertEqual(s['leverage']['max_by_grade'], {'A': 10, 'B': 5, 'C': 5})
