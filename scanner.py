@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from translator import to_zh
 from v2_v3_forward_comparison import update as v2_v3_comparison_update
 from strategy_tournament import score_trades as tournament_score_trades
 from market_regime_v4 import evaluate as v4_regime_evaluate
