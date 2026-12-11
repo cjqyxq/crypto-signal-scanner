@@ -172,7 +172,7 @@
     "reduce_at_pct": 2.0,
     "reduce_factor": 0.5,
     "stop_at_pct": 3.0,
-    "disabled_until": "2026-12-11T00:00:00Z"
+    "disabled_until": "2026-12-12T00:00:00Z"
   },
   "majors_only": {
     "manual": false,

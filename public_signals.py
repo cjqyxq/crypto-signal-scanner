@@ -87,7 +87,7 @@ DEFAULTS = {
     'protection': {'enabled': True, 'reduce_at_pct': 2.0, 'reduce_factor': 0.5, 'stop_at_pct': 3.0,
                    # временное отключение ВСЕХ стопов по дневному убытку (−2% ×0.5, −3% пауза, жёсткий −6.7%) до указанного момента UTC;
                    # после него защита включается сама. null/'' — без отключения.
-                   'disabled_until': '2026-12-11T00:00:00Z'},
+                   'disabled_until': '2026-12-12T00:00:00Z'},
     'majors_only': {'manual': False, 'auto': True, 'symbols': ['BTC-USDT', 'ETH-USDT', 'SOL-USDT'],
                     'auto_on_shock': True, 'auto_on_protection': True},
     'ranking': {'enabled': True, 'min_trades': 10, 'disable_pf': 0.9, 'disable_min_trades': 15, 'boost_pf': 1.3},

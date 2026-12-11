@@ -130,7 +130,7 @@ class TemporaryOverrideTests(tx.Base):
         for bad in ('garbage', None, ''):
             (notes, rep), _ = self.go(closed_sent(3, -0.5, 2.0), bad)
             self.assertEqual(rep['protection_tier'], 'STOP', bad)
-        self.assertEqual(ps.load_settings('/nonexistent')['protection']['disabled_until'], '2026-12-11T00:00:00Z')
+        self.assertEqual(ps.load_settings('/nonexistent')['protection']['disabled_until'], '2026-12-12T00:00:00Z')   # override на 11.12 (UTC)
         self.assertTrue(ps.protection_disabled({'disabled_until': '2026-12-11T00:00:00Z'}, 1_796_900_000_000))
         self.assertFalse(ps.protection_disabled({'disabled_until': '2026-12-11T00:00:00Z'}, 1_796_947_200_000))
 
@@ -287,3 +287,14 @@ class SnapshotReportPnlTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OverrideDec11Tests(unittest.TestCase):
+    def test_override_covers_dec11_utc_and_expires_at_dec12_0000z(self):
+        from datetime import datetime, timezone
+        ms = lambda s: int(datetime.fromisoformat(s).replace(tzinfo=timezone.utc).timestamp() * 1000)
+        p = ps.load_settings('/nonexistent')['protection']
+        self.assertTrue(ps.protection_disabled(p, ms('2026-12-11T02:40:00')))
+        self.assertTrue(ps.protection_disabled(p, ms('2026-12-11T23:59:59')))
+        self.assertFalse(ps.protection_disabled(p, ms('2026-12-12T00:00:00')))
+        self.assertEqual((p['reduce_at_pct'], p['stop_at_pct'], p['enabled']), (2.0, 3.0, True))
