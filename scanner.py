@@ -26,7 +26,7 @@ import bingx_account  # PUBLIC: read-only аккаунт
 import http_retry
 import position_watch
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
-import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
+import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range, rs_long_vs_btc  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
 from oi_research import CORE as OI_CORE, parse as oi_parse, record as oi_record, evaluate as oi_evaluate
@@ -336,6 +336,11 @@ def main():
             pass
         except (ValueError, OSError) as exc:
             journal_errors.append(path.name+':'+type(exc).__name__)
+    # Хвосты трейлинга (статус 'runner') дальше считаются по свечам — их символы тоже нужны.
+    for _bk in ('paper','sent','virtual'):
+        for _v in ((state.get('public_signals') or {}).get(_bk) or {}).values():
+            if isinstance(_v,dict) and _v.get('status')=='runner' and _v.get('symbol'):
+                pinned.add(_v['symbol'])
     scan_symbols=list(dict.fromkeys(SYMBOLS+sorted(pinned)))
     # One lightweight all-contract ticker request BEFORE expensive OHLCV scans.
     # A ticker is a 24h rolling WATCH, never evidence of a candle-close entry.
@@ -558,6 +563,18 @@ def main():
         print(f"vwap_range: status={_vwi.get('status')} universe={_vwi.get('universe')} checked={_vwi.get('checked')} candidates={_vwi.get('candidates')} seconds={_vwi.get('seconds')} by_status={_vwi.get('by_status')} errors={_vwi.get('errors')}")
     except Exception as e:
         print('vwap_range: error ('+type(e).__name__+')')
+    try:
+        _n_open=0
+        try:
+            _pj=json.loads(PAPER_LOG_PATH.read_text(encoding='utf-8'))
+            _n_open=sum(1 for x in _pj.get('trades',[]) if x.get('strategy')=='RS_LONG_VS_BTC_DOWN_1H' and x.get('status') in ('pending','open'))
+        except Exception:
+            pass
+        _rsc,_rsi=rs_long_vs_btc.scan(state,int(time.time()*1000),dict(_pub_settings['rs_long'],open_now=_n_open),http_json)
+        probe_candidates.extend(_rsc)
+        print(f"rs_long: status={_rsi.get('status')} btc_regime={_rsi.get('btc_regime')} universe={_rsi.get('universe')} checked={_rsi.get('checked')} eligible={_rsi.get('eligible')} candidates={_rsi.get('candidates')} seconds={_rsi.get('seconds')} errors={_rsi.get('errors')}")
+    except Exception as e:
+        print('rs_long: error ('+type(e).__name__+')')
     print(http_retry.STATS.line())
     # Evaluate previously sampled OI at the last completed hourly close.
     # Today's API response must NEVER be retroactively applied to older bars.

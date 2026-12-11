@@ -39,7 +39,8 @@ DEFAULTS = {
     # только бумажный учёт и недельная сводка; в Telegram НЕ отправляются, слоты и дневной лимит не расходуют
     'paper_only_models': ['VP_SUPPORT_LONG_1H', 'OVERSOLD_HL_BREAK_LONG_1H', 'CVD_DIVERGENCE_REV_1H',
                           'BREAKOUT_OI_VOL_4H', 'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H', 'OI_PRICE_EXPANSION_REAL_OI_LONG_1H',
-                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M', 'PUMP_FADE_SHORT_15M_1H', 'VWAP_RANGE_REV_1H'],
+                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M', 'PUMP_FADE_SHORT_15M_1H', 'VWAP_RANGE_REV_1H',
+                          'RS_LONG_VS_BTC_DOWN_1H'],
     # live-модели с жёстким потолком риска и низшим приоритетом (оригинальные три всегда первыми)
     'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 1.0, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0},
     'low_priority_max_per_day': 2,       # из max_signals_per_day им доступно не больше стольких слотов
@@ -117,6 +118,12 @@ DEFAULTS = {
                        'pyramid_hint': True, 'max_add_fraction': 1.0,
                        # подсказка трейлинг-стопа после +1R: лучшая цена ∓ trailing_runner.atr_mult×ATR(trail_frame), шаг ≥ alert_step_r
                        'trail_hint': True, 'trail_frame': '1h'},
+    # RS_LONG_VS_BTC_DOWN_1H: только paper (см. rs_long_vs_btc.py); блок лонгов по режиму BTC не меняется — режим/шок лишь аннотации what-if
+    'rs_long': {'enabled': True, 'regimes': ['DOWNTREND', 'TRANSITION'], 'ret_hours': 12, 'min_outperf_pct': 3.0,
+                'min_coin_ret_pct': 0.0, 'btc_ret_max_pct': -0.5, 'vol_bars': 24, 'min_vol_ratio': 1.0, 'ema_bars': 20,
+                'structure': False, 'break_bars': 12, 'min_stop_pct': 2.0, 'atr_mult': 1.5, 'max_stop_pct': 10.0,
+                'min_quote_volume_usd': 50000, 'max_symbols': 600, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 70,
+                'max_new_per_run': 3, 'max_open': 25, 'max_per_day': 24},
     # ступени риска от эквити BingX (после разгона): <100$ → 2%, 100–150$ → 2.5%, >150$ → 3%; просадка ≥15% от пика → на ступень ниже.
     # Пик восстанавливается в памяти из истории дохода BingX (GET) и никуда не сохраняется; нет истории → нижняя ступень.
     'equity_tiers': {'enabled': True, 'bounds_usd': [100.0, 150.0], 'risk_pct': [2.0, 2.5, 3.0], 'drawdown_step_down_pct': 15.0,
@@ -177,7 +184,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert', 'equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert', 'equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry', 'rs_long')
 
 
 def _deep(base, over):
@@ -1337,6 +1344,16 @@ def vwap_tags(t, regime, shock, s):
     return out
 
 
+def rs_tags(t, regime, shock, s):
+    """Аннотации RS_LONG_VS_BTC_DOWN_1H: обгон BTC, доходности, объём и что РЕШИЛИ БЫ живые фильтры лонгов (what-if; paper-вход не блокируют)."""
+    out = {k: t[k] for k in ('rs_outperf_pct', 'rs_coin_ret_pct', 'rs_btc_ret_pct', 'rs_vol_ratio', 'rs_btc_regime', 'stop_pct_actual') if k in t}
+    blocked = s.get('block_btc_4h_regimes_long') or []
+    out['would_block_regime'] = regime in blocked
+    out['would_block_shock'] = shock == 'DOWN'
+    out['would_block_filters'] = bool(out['would_block_regime'] or out['would_block_shock'])
+    return out
+
+
 def pump_tags(t, regime, shock, s):
     """Аннотации PUMP_FADE (только для статистики what-if): памп, пометки launchpad/high-vol, и что РЕШИЛИ БЫ фильтры режима BTC/шока —
     paper-вход они не блокируют."""
@@ -1757,6 +1774,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
                     ps['paper'][t['id']].update(pump_tags(t, reg, shock, s))
                 elif t.get('strategy') == 'VWAP_RANGE_REV_1H':
                     ps['paper'][t['id']].update(vwap_tags(t, reg, shock, s))
+                elif t.get('strategy') == 'RS_LONG_VS_BTC_DOWN_1H':
+                    ps['paper'][t['id']].update(rs_tags(t, reg, shock, s))
     update_outcomes(ps['paper'], index, now, market, s)
 
     # 2) раз в сутки UTC (первый запуск после 00:00 UTC) — пересчёт весов
