@@ -33,7 +33,7 @@
     "a_min": 6.5,
     "b_min": 4.5
   },
-  "only_a_signals": true,
+  "only_a_signals": false,
   "btc_shock": {
     "enabled": true,
     "h1_pct": 1.5,
