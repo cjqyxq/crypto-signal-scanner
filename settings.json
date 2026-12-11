@@ -18,7 +18,8 @@
     "LIQ_CONTINUATION_15M",
     "LIQ_REVERSAL_15M",
     "PUMP_FADE_SHORT_15M_1H",
-    "VWAP_RANGE_REV_1H"
+    "VWAP_RANGE_REV_1H",
+    "RS_LONG_VS_BTC_DOWN_1H"
   ],
   "low_priority_models": {
     "ROLLING_VWAP_REV_SHORT_15M": 1.0,
@@ -293,6 +294,33 @@
     "max_add_fraction": 1.0,
     "trail_hint": true,
     "trail_frame": "1h"
+  },
+  "rs_long": {
+    "enabled": true,
+    "regimes": [
+      "DOWNTREND",
+      "TRANSITION"
+    ],
+    "ret_hours": 12,
+    "min_outperf_pct": 3.0,
+    "min_coin_ret_pct": 0.0,
+    "btc_ret_max_pct": -0.5,
+    "vol_bars": 24,
+    "min_vol_ratio": 1.0,
+    "ema_bars": 20,
+    "structure": false,
+    "break_bars": 12,
+    "min_stop_pct": 2.0,
+    "atr_mult": 1.5,
+    "max_stop_pct": 10.0,
+    "min_quote_volume_usd": 50000,
+    "max_symbols": 600,
+    "workers": 6,
+    "pace_s": 0.05,
+    "time_budget_s": 70,
+    "max_new_per_run": 3,
+    "max_open": 25,
+    "max_per_day": 24
   },
   "equity_tiers": {
     "enabled": true,

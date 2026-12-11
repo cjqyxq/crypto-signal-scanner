@@ -136,3 +136,6 @@
 - `public_signals`: `equity_tier`, `early_full_risk`, `limit_entry`, жёсткий потолок 3%, ступень в строке этапа; `size_position(_maker_entry_pct)`; учёт `trailing_runner` (статус `runner`, `r_trail`).
 - `exit_sim`: `atr_series`, `trail_stop`, `simulate_trail`. `bingx_account`: `peak_from_income` (пик только в памяти). `position_watch`: `be_stop`, `pyramid_add/pyramid_hint`, `trail_hint`, публичные свечи.
 - Настройки: `equity_tiers`, `early_full_risk`, `trailing_runner`, `limit_entry`, `position_watch.pyramid_hint/trail_hint`. Тесты: `tests/test_growth_upgrades.py`.
+
+## RS_LONG_VS_BTC_DOWN_1H (11.12.2026)
+- Новая paper-модель: `rs_long_vs_btc.py`, `rs_long_backtest.py`, настройки `rs_long`, `paper_only_models`, `paper_journal.HOLDS` (24 бара) и защита от дублей по символу, аннотации `rs_*` и `would_block_*` (`rs_tags`), хук в `scanner.py`. Закрепление символов раннеров в скане. Тесты: `tests/test_rs_long.py`.
