@@ -323,7 +323,7 @@
     "max_per_day": 24
   },
   "equity_tiers": {
-    "enabled": true,
+    "enabled": false,
     "bounds_usd": [
       100.0,
       150.0
@@ -338,7 +338,7 @@
     "peak_lookback_days": 30
   },
   "early_full_risk": {
-    "enabled": true,
+    "enabled": false,
     "models": [
       "OI_PRICE_EXPANSION_PROXY_SHORT_1H"
     ],
@@ -367,6 +367,35 @@
     "max_offset_pct": 0.1,
     "maker_fee_pct": 0.02,
     "valid_bars": 2
+  },
+  "risk_stages": {
+    "enabled": true,
+    "stage1_risk_pct": 2.0,
+    "stage1_a_risk_pct": 3.0,
+    "stage2_risk_pct": 4.0,
+    "stage2_a_risk_pct": 5.0,
+    "stage2_min_trades": 10,
+    "drawdown_step_down_pct": 15.0,
+    "drawdown_fallback_risk_pct": 1.0,
+    "stage1_cap_pct": 3.0,
+    "stage2_cap_pct": 5.0,
+    "peak_lookback_days": 30,
+    "protection_scaled": true,
+    "protection_stage1": {
+      "reduce_at_pct": 2.0,
+      "stop_at_pct": 4.0,
+      "halt_at_pct": 6.0
+    },
+    "protection_stage2": {
+      "reduce_at_pct": 4.0,
+      "stop_at_pct": 8.0,
+      "halt_at_pct": 10.0
+    },
+    "protection_fallback": {
+      "reduce_at_pct": 2.0,
+      "stop_at_pct": 3.0,
+      "halt_at_pct": 6.7
+    }
   },
   "b_short_transition": {
     "enabled": true,

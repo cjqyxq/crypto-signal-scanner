@@ -222,7 +222,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
      'equity','open_symbols','pnl_today','closed_trades'}"""
     out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None, 'open_orders': None,
            'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None,
-           'positions': None, 'trades': None, 'balance_raw': None, 'positions_raw': None, 'peak_equity': None}
+           'positions': None, 'trades': None, 'balance_raw': None, 'positions_raw': None, 'peak_equity': None, 'net_pnl_since': None}
     if not cfg.get('enabled', True):
         out['reason'] = 'disabled'
         return out
@@ -345,6 +345,25 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
         rows = part('peak', income_rows)
         if rows is not None:
             out['peak_equity'] = peak_from_income(out['equity'], out['unrealized'] or 0.0, rows)
+    if cfg.get('net_pnl_since') and out.get('ok', True) is not None:
+        # чистый реализованный результат с даты старта счёта — только в памяти (никуда не пишется):
+        # REALIZED_PNL + комиссии + funding, переводы не учитываются. Наружу отдаётся только знак (см. public_signals).
+        lo = parse_date_ms(cfg.get('count_trades_since', ''))
+
+        def net_rows():
+            rows_all, t = [], lo
+            while t < now_ms:
+                end = min(t + 7 * DAY_MS - 1, now_ms)
+                rows = client.get('/openApi/swap/v2/user/income', {'startTime': t, 'endTime': end, 'limit': 1000})
+                rows_all.extend(r for r in (rows or []) if isinstance(r, dict))
+                t = end + 1
+                if t < now_ms:
+                    sleep(0.25)
+            return rows_all
+        rows = part('net_pnl', net_rows) if lo else None
+        if rows is not None:
+            out['net_pnl_since'] = sum(_f(r.get('income')) for r in rows
+                                       if r.get('incomeType') in ('REALIZED_PNL', 'TRADING_FEE', 'FUNDING_FEE'))
     good = [k for k, v in out['parts'].items() if v == 'ok']
     out['ok'] = bool(good)
     bad = {k: v for k, v in out['parts'].items() if v != 'ok'}
