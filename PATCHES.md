@@ -139,3 +139,6 @@
 
 ## RS_LONG_VS_BTC_DOWN_1H (11.12.2026)
 - Новая paper-модель: `rs_long_vs_btc.py`, `rs_long_backtest.py`, настройки `rs_long`, `paper_only_models`, `paper_journal.HOLDS` (24 бара) и защита от дублей по символу, аннотации `rs_*` и `would_block_*` (`rs_tags`), хук в `scanner.py`. Закрепление символов раннеров в скане. Тесты: `tests/test_rs_long.py`.
+
+## Новая схема риска live-сигналов (11.12.2026)
+- `public_signals.risk_stage_choice`, настройки `risk_stages`; `bingx_account.snapshot` считает `net_pnl_since` (только в памяти); масштабированная дневная защита. Тесты: `tests/test_risk_stages.py`; старые тесты риска переведены на `risk_stages.enabled=false`.
