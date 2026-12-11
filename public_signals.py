@@ -27,6 +27,7 @@ import filters4h
 import momentum_ls
 import bingx_account
 import portfolio
+import promotion_alert
 from public_stats import (bump, reason_key, build_daily, build_summary, write_stats, daily_text, pf_stats)
 
 DAY_MS = 86_400_000
@@ -107,6 +108,9 @@ DEFAULTS = {
                    'min_quote_volume_usd': 300000, 'max_symbols': 400, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 60,
                    'live_min_stop_pct': 2.0, 'min_stop_pct': 0.05, 'max_stop_pct': 25.0},
     # наблюдение за открытыми позициями BingX (только GET; алерты только в Telegram, см. position_watch.py)
+    # алерт «Кандидат на повышение» для paper-моделей (только уведомление; ничего не меняет автоматически)
+    'promotion_alert': {'enabled': True, 'min_trades': 20, 'min_pf': 1.3, 'min_total_r': 0.0, 'min_r_without_best_day': 0.0,
+                        'max_alerts_per_model': 5},
     'position_watch': {'enabled': True, 'alert_no_stop': True, 'max_leverage': 10.0, 'r_multiple': 1.0, 'liq_proximity': 0.3,
                        'max_alerts_per_day': 6, 'min_age_min': 3, 'price_timeout_calls': 8},
     # исключение из only_a_signals: SHORT грейда B при режиме BTC 4H из regimes отправляется live с урезанным риском (≤ risk_cap_pct) и плечом ≤ max_leverage
@@ -156,7 +160,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert')
 
 
 def _deep(base, over):
@@ -1866,6 +1870,10 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     summary['exit_modes'] = exit_modes_summary(ps)
     if s['promotion'].get('enabled', True):
         summary['promotion'] = promotion_candidates(ps, now, s)
+    try:
+        notifications.extend(promotion_alert.evaluate(ps, s, now))
+    except Exception as e:
+        print('PUBLIC promotion alert failed:', type(e).__name__)
     _n_loss, _fc = failure_counts(ps, now)
     summary['loss_reasons'] = {'losses': _n_loss, 'counts': _fc}
     daily = build_daily(ps, day_key, day0)

@@ -272,6 +272,14 @@
     "min_stop_pct": 0.05,
     "max_stop_pct": 25.0
   },
+  "promotion_alert": {
+    "enabled": true,
+    "min_trades": 20,
+    "min_pf": 1.3,
+    "min_total_r": 0.0,
+    "min_r_without_best_day": 0.0,
+    "max_alerts_per_model": 5
+  },
   "position_watch": {
     "enabled": true,
     "alert_no_stop": true,
