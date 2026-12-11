@@ -233,7 +233,8 @@ class RunTests(unittest.TestCase):
             return {'code': 0, 'data': {'symbol': 'BTC-USDT', 'price': '97.5'}}
         notes, info = run({}, account([pos(mark=None)], [stop_order(102.0)]), fetch=fetch)
         self.assertEqual(info['alerts'], 1)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(sum(1 for u, _ in calls if u.endswith('/quote/price')), 1)   # + возможно публичные свечи для трейлинг-подсказки
+        self.assertTrue(all('/quote/' in u for u, _ in calls))
 
     def test_disabled_or_account_down(self):
         self.assertEqual(run({}, account([pos()], []), cfg={'enabled': False})[1]['positions_checked'], 0)

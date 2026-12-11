@@ -4,7 +4,11 @@
   1. no_stop  — нет стоп-лосс ордера (условный ордер типа STOP*);
   2. lev      — плечо выше max_leverage (по умолчанию 10×);
   3. plus_1r  — цена достигла +1R (R = расстояние от входа до стопа) → «закрыть 50% и перенести стоп в безубыток»;
-  4. near_liq — цена ближе liq_proximity (30%) расстояния «вход → ликвидация» к цене ликвидации.
+  4. near_liq — цена ближе liq_proximity (30%) расстояния «вход → ликвидация» к цене ликвидации;
+  5. pyramid  — позиция ≥ +1R и стоп в безубытке или дальше → «можно добавить», размер так, чтобы общий риск ≤ исходного (1 раз);
+  6. trail    — после +1R: трейлинг-стоп «лучшая цена ∓ N×ATR» улучшает текущий стоп на ≥ alert_step_r·R (шагами, с дедупом).
+Только советы: бот ничего не ставит. R для 5–6 берётся из стопа сигнала бота (после переноса стопа в БУ исходный R по ручной
+позиции неизвестен — тогда подсказки 5 не будет; для 6 используется ещё не перенесённый стоп-ордер).
 Приватность (репозиторий и ветка state публичные): символы, суммы, цены, ID позиций — только в тексте Telegram. В state хранится лишь
 постоянной длины список непрозрачных HMAC-SHA256(BINGX_SECRET_KEY, позиция|условие) для дедупликации (дополнен случайными значениями,
 как seen-список портфеля) и счётчик алертов за сутки. В лог — только «positions_checked=N alerts=M»."""
@@ -16,7 +20,11 @@ from datetime import datetime, timezone
 from math import isfinite
 
 DEFAULT = {'enabled': True, 'alert_no_stop': True, 'max_leverage': 10.0, 'r_multiple': 1.0, 'liq_proximity': 0.3,
-           'max_alerts_per_day': 6, 'min_age_min': 3, 'price_timeout_calls': 8}
+           'max_alerts_per_day': 6, 'min_age_min': 3, 'price_timeout_calls': 8,
+           'pyramid_hint': True, 'max_add_fraction': 1.0, 'trail_hint': True, 'trail_frame': '1h', 'kline_calls': 4}
+TRAIL = {'atr_mult': 2.0, 'atr_period': 14, 'alert_step_r': 0.5}
+KLINES_URL = 'https://open-api.bingx.com/openApi/swap/v3/quote/klines'
+FRAME_MS = {'15m': 900_000, '1h': 3_600_000, '4h': 14_400_000}
 SEEN_LEN = 64
 PRICE_URL = 'https://open-api.bingx.com/openApi/swap/v2/quote/price'
 STOP_TYPES = frozenset({'STOP_MARKET', 'STOP', 'TRAILING_STOP_MARKET', 'TRAILING_TP_SL', 'TRIGGER_MARKET', 'TRIGGER_LIMIT'})
@@ -54,11 +62,11 @@ def stop_for(pos, orders):
     return None, True                                # стоп есть, но в безубытке/в прибыли или трейлинг — R не определён
 
 
-def signal_stop(pos, sent, now, tol=0.01, max_age_ms=72 * 3_600_000):
+def signal_stop(pos, sent, now, tol=0.01, max_age_ms=72 * 3_600_000, include_closed=False):
     """Если позиция похожа на сигнал бота (символ/сторона/вход ±tol), берём его стоп как запасной источник R."""
     best = None
     for v in (sent or {}).values():
-        if v.get('status') == 'closed' or not v.get('stop') or not v.get('entry'):
+        if (v.get('status') == 'closed' and not include_closed) or not v.get('stop') or not v.get('entry'):
             continue
         if str(v.get('symbol', '')).upper().replace('-USDT', '') != pos['sym'] or str(v.get('side', '')).upper() != pos['side']:
             continue
@@ -67,6 +75,106 @@ def signal_stop(pos, sent, now, tol=0.01, max_age_ms=72 * 3_600_000):
         if best is None or v['ts'] > best['ts']:
             best = v
     return float(best['stop']) if best else None
+
+
+def be_stop(pos, orders):
+    """Стоп-ордер в безубытке или в прибыли (LONG: ≥ входа, SHORT: ≤ входа) — лучший (ближе к цене) или None."""
+    if not orders:
+        return None
+    side, entry = pos['side'], pos['entry']
+    st = [o['stop'] for o in orders if o['sym'] == pos['sym'] and o['type'] in STOP_TYPES and o['pos_side'] in (None, side)
+          and o.get('stop') and ((o['stop'] >= entry) if side == 'LONG' else (o['stop'] <= entry))]
+    if not st:
+        return None
+    return max(st) if side == 'LONG' else min(st)
+
+
+def pyramid_add(pos, price, r, stop):
+    """Сколько монет можно добавить по цене price, чтобы при общем стопе stop убыток всей позиции ≤ исходного риска qty×R.
+    qty_add ≤ qty × (R + side×(stop − entry)) / (side×(price − stop)). Комиссии не учитываются (≈)."""
+    sd = 1 if pos['side'] == 'LONG' else -1
+    qty, entry = abs(_f(pos.get('qty'))), pos['entry']
+    gap = sd * (price - stop)
+    if qty <= 0 or r <= 0 or gap <= 0:
+        return 0.0
+    return max(qty * (r + sd * (stop - entry)) / gap, 0.0)
+
+
+def pyramid_hint(pos, price, r, stop, cfg):
+    """(cond, text) или None: позиция ≥ +1R и стоп в БУ/дальше → подсказка о добавлении (один раз на позицию)."""
+    if not (cfg.get('pyramid_hint', True) and price and r and r > 0 and stop):
+        return None
+    sd = 1 if pos['side'] == 'LONG' else -1
+    entry = pos['entry']
+    if sd * (price - entry) < r or sd * (stop - entry) < 0:
+        return None
+    qty = abs(_f(pos.get('qty')))
+    add = min(pyramid_add(pos, price, r, stop), qty * float(cfg.get('max_add_fraction', 1.0)))
+    if add <= 0:
+        return None
+    same = add >= qty * 0.999
+    return ('pyramid', f"➕ {pos['sym']}-USDT {pos['side']}: позиция ≥ +1R, стоп в безубытке ({stop:g}). "
+                       + ("Можно добавить тем же объёмом" if same else "Можно добавить")
+                       + f", общий риск не выше исходного: до {add:.6g} монет (≈${add * price:.2f}) по ≈{price:g}, "
+                         f"общий стоп {stop:g}. Только совет — бот ничего не ставит.")
+
+
+def atr(bars, period=14):
+    prev, a, trs = None, None, []
+    for b in bars:
+        tr = b['h'] - b['l'] if prev is None else max(b['h'] - b['l'], abs(b['h'] - prev), abs(b['l'] - prev))
+        prev = b['c']
+        if a is None:
+            trs.append(tr)
+            if len(trs) >= period:
+                a = sum(trs[-period:]) / period
+        else:
+            a = (a * (period - 1) + tr) / period
+    return a
+
+
+def trail_hint(pos, bars, r, cur_stop, tcfg, frame='1h'):
+    """(cond, text) или None. После +1R (по лучшей цене с открытия): trail = лучшая ∓ atr_mult×ATR, не хуже БУ (входа);
+    подсказка, если trail лучше текущего стопа на ≥ alert_step_r·R. cond содержит номер шага (дедуп по шагам)."""
+    tcfg = dict(TRAIL, **(tcfg or {}))
+    if not (bars and r and r > 0 and cur_stop):
+        return None
+    sd = 1 if pos['side'] == 'LONG' else -1
+    entry = pos['entry']
+    a = atr(bars, int(tcfg['atr_period']))
+    since = [b for b in bars if not pos.get('opened') or b['t'] + FRAME_MS.get(frame, 3_600_000) > pos['opened']]
+    if not a or not since:
+        return None
+    best = max(b['h'] for b in since) if sd == 1 else min(b['l'] for b in since)
+    if sd * (best - entry) < r:
+        return None
+    lvl = best - sd * float(tcfg['atr_mult']) * a
+    lvl = max(lvl, entry) if sd == 1 else min(lvl, entry)
+    step = float(tcfg.get('alert_step_r', 0.5)) * r
+    if sd * (lvl - cur_stop) < step:
+        return None
+    k = int(sd * (lvl - entry) // step)
+    return (f'trail:{k}', f"📈 {pos['sym']}-USDT {pos['side']}: трейлинг-стоп можно подтянуть до {lvl:g} "
+                          f"(лучшая цена {best:g} {'−' if sd == 1 else '+'} {float(tcfg['atr_mult']):g}×ATR {frame} {a:.6g}); "
+                          f"текущий стоп {cur_stop:g}. Только совет — бот ничего не двигает.")
+
+
+def fetch_klines(fetch, pos, frame, now_ms, limit=100):
+    try:
+        sym = pos.get('raw_symbol') or f"{pos['sym']}-USDT"
+        doc = fetch(KLINES_URL, {'symbol': sym, 'interval': frame, 'limit': limit})
+        step = FRAME_MS.get(frame, 3_600_000)
+        out = []
+        for x in (doc or {}).get('data') or []:
+            try:
+                b = {'t': int(x['time']), 'o': float(x['open']), 'h': float(x['high']), 'l': float(x['low']), 'c': float(x['close'])}
+            except (KeyError, TypeError, ValueError):
+                continue
+            if b['t'] + step <= now_ms and min(b['o'], b['h'], b['l'], b['c']) > 0:
+                out.append(b)
+        return sorted(out, key=lambda b: b['t'])
+    except Exception:
+        return None
 
 
 def fetch_price(fetch, pos):
@@ -128,6 +236,11 @@ def run(state, acct, settings, fetch, env, now_ms, sent=None):
         pw['day'], pw['n'] = day, 0
     secret = (env.get('BINGX_SECRET_KEY') or '').strip()
     notes, prices_left = [], int(cfg.get('price_timeout_calls', 8))
+    kl_left = int(cfg.get('kline_calls', 4))
+    trc = settings.get('trailing_runner') or {}
+    tcfg = {k: trc[k] for k in ('atr_mult', 'atr_period', 'alert_step_r') if k in trc}
+    if trc and not trc.get('enabled', True):
+        cfg['trail_hint'] = False
     for pos in positions:
         info['positions_checked'] += 1
         price = pos.get('mark')
@@ -138,7 +251,30 @@ def run(state, acct, settings, fetch, env, now_ms, sent=None):
         if stop is None and has_stop is not True:           # запасной источник R — стоп сигнала бота (если стопа нет/ордера недоступны)
             stop = signal_stop(pos, sent, now_ms)
         age = (now_ms - pos['opened']) / 60_000 if pos.get('opened') else None
-        for cond, text in conditions(pos, price, stop, has_stop, cfg, age):
+        conds = conditions(pos, price, stop, has_stop, cfg, age)
+        # исходный R: стоп сигнала бота (в т.ч. уже закрытого по журналу), иначе ещё не перенесённый стоп-ордер
+        sig = signal_stop(pos, sent, now_ms, include_closed=True)
+        r0 = None
+        for st0 in (sig, stop):
+            if st0:
+                rr = (pos['entry'] - st0) if pos['side'] == 'LONG' else (st0 - pos['entry'])
+                if rr > 0:
+                    r0 = rr
+                    break
+        bst = be_stop(pos, orders)
+        ph = pyramid_hint(pos, price, r0 if sig else None, bst, cfg) if bst else None
+        if ph:
+            conds.append(ph)
+        cur = bst or (stop if has_stop else None)
+        sd = 1 if pos['side'] == 'LONG' else -1
+        if (cfg.get('trail_hint', True) and r0 and cur and price and sd * (price - pos['entry']) >= r0 * 0.5
+                and kl_left > 0):
+            kl_left -= 1
+            frame = str(cfg.get('trail_frame', '1h'))
+            th = trail_hint(pos, fetch_klines(fetch, pos, frame, now_ms), r0, cur, tcfg, frame)
+            if th:
+                conds.append(th)
+        for cond, text in conds:
             h = _hid(secret, pos, cond)
             if h in known:
                 continue
