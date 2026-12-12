@@ -105,7 +105,7 @@ class SignalRiskTests(unittest.TestCase):
         r['frame'] = '15m'
         with grade('A'):
             (notes, rep), st, root = prep([r], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=5.0))
-        self.assertIn('(1.00%)', text(notes))
+        self.assertIn('вес 0.5% риска', text(notes))
         with grade('B'):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=5.0),
                                           settings=dict(S, only_a_signals=True), regime='TRANSITION')
@@ -166,7 +166,7 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse(s['equity_tiers']['enabled'])
         self.assertFalse(s['early_full_risk']['enabled'])
         self.assertEqual(s['protection']['disabled_until'], '2026-12-12T00:00:00Z')
-        self.assertEqual(s['low_priority_models'][VWAP_LP], 1.0)
+        self.assertEqual(s['low_priority_models'][VWAP_LP], 0.5)
         self.assertEqual(s['b_short_transition']['risk_cap_pct'], 1.0)
         self.assertEqual(s['leverage']['max_by_grade'], {'A': 10, 'B': 5, 'C': 5})
 
