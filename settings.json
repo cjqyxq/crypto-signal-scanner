@@ -22,7 +22,7 @@
     "RS_LONG_VS_BTC_DOWN_1H"
   ],
   "low_priority_models": {
-    "ROLLING_VWAP_REV_SHORT_15M": 1.0,
+    "ROLLING_VWAP_REV_SHORT_15M": 0.5,
     "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER": 1.0,
     "PUMP_FADE_SHORT_15M_1H": 1.0
   },

@@ -43,7 +43,7 @@ DEFAULTS = {
                           'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M', 'VWAP_RANGE_REV_1H',
                           'RS_LONG_VS_BTC_DOWN_1H'],
     # live-модели с жёстким потолком риска и низшим приоритетом (оригинальные три всегда первыми)
-    'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 1.0, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0,
+    'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 0.5, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0,
                             'PUMP_FADE_SHORT_15M_1H': 1.0},
     'low_priority_max_leverage': 5,      # плечо низкоприоритетных live-моделей не выше 5×
     'low_priority_max_per_day': 2,       # из max_signals_per_day им доступно не больше стольких слотов
