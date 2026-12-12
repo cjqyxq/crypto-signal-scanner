@@ -48,8 +48,8 @@ class LiveListTests(unittest.TestCase):
         self.assertEqual(s['low_priority_models'][PUMP], 1.0)
         self.assertEqual(s['low_priority_max_leverage'], 5)
         self.assertIn(PUMP, s['risk_ramp']['exempt_low_priority_models'])
-        for m in ('ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER'):
-            self.assertEqual(s['low_priority_models'][m], 1.0)
+        self.assertEqual(s['low_priority_models']['ROLLING_VWAP_REV_SHORT_15M'], 0.5)
+        self.assertEqual(s['low_priority_models']['WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER'], 1.0)
         self.assertIn('RS_LONG_VS_BTC_DOWN_1H', s['paper_only_models'])          # остальные paper-модели не тронуты
 
 
