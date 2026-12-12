@@ -142,6 +142,32 @@ class ProtectionTests(unittest.TestCase):
         (notes, rep), st = prep([row()], a, state=st)
         self.assertEqual(len(signals(notes)), 1)
 
+    def test_active_pause_lifted_when_signal_pnl_above_threshold(self):
+        # пауза (STOP) уже объявлена сегодня из-за ручных сделок; следующий запуск пересчитывает по сигналам и снимает её
+        sid, e = sent_entry()
+        st = state_with({sid: e})
+        day = ps._utc_key(NOW)
+        st['notified']['PUBLIC_PROTECT_STOP:' + day] = NOW - H
+        st['notified']['PUBLIC_PROTECT_REDUCE:' + day] = NOW - H
+        a = acct(equity=100.0, pnl_today=-6.2 * 100 / 93.8, closed_trades=3, peak_equity=100.0,
+                 trades=[trade(sym='PEPE', side='LONG', pnl=-6.2)])
+        (notes, rep), st = prep([row()], a, state=st)
+        self.assertEqual(len(signals(notes)), 1)
+        self.assertFalse(rep['halted'])
+        self.assertNotIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])
+        self.assertEqual(prot_notes(notes), [])
+
+    def test_manual_loss_does_not_halt_or_stop(self):
+        notes, rep, st = self.run_day([trade(sym='PEPE', side='LONG', pnl=-20.0)], pnl_today=-20.0)
+        self.assertEqual(len(signals(notes)), 1)
+        self.assertFalse(rep['halted'])
+        self.assertNotIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])
+
+    def test_signal_loss_triggers_daily_halt(self):
+        notes, rep, st = self.run_day([trade(pnl=-8.0)])           # −8/120 ≈ −6.7% ≤ −6%
+        self.assertEqual(signals(notes), [])
+        self.assertTrue(rep['halted'])
+
     def test_disabled_flag_restores_account_pnl(self):
         s = dict(S, protection=dict(S['protection'], signal_only=dict(ps.DEFAULTS['protection']['signal_only'], enabled=False)))
         sid, e = sent_entry()
