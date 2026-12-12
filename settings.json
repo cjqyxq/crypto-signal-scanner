@@ -513,6 +513,9 @@
     "pause_min_trades": 15,
     "pause_pf": 0.8,
     "unpause_pf": 1.0,
+    "adaptive_pause_exempt_models": [
+      "PUMP_FADE_SHORT_15M_1H"
+    ],
     "default_risk_pct": {
       "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H": 1.5
     },

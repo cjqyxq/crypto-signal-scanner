@@ -195,6 +195,7 @@ DEFAULTS = {
         'pause_min_trades': 15,       # пауза, если n >= этого и PF < pause_pf
         'pause_pf': 0.8,
         'unpause_pf': 1.0,            # снятие паузы, когда скользящий PF >= этого
+        'adaptive_pause_exempt_models': ['PUMP_FADE_SHORT_15M_1H'],   # эти модели не ставятся на паузу адаптивными весами (остаются со своим риском/капом)
         'default_risk_pct': {'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H': 1.5},
         'default_risk_pct_other': 2.0,
         'weekly_summary': True,
@@ -640,7 +641,12 @@ def compute_weights(models, results_by_model, prev, now, s, paper_models=()):
         st = rolling_stats(results_by_model.get(m, []), now, w)
         was_paused = bool((prev or {}).get(m, {}).get('paused'))
         paused = was_paused
-        if st['n'] >= int(w['pause_min_trades']) and st['pf'] is not None and st['pf'] < float(w['pause_pf']):
+        exempt_pause = m in set(w.get('adaptive_pause_exempt_models') or [])
+        if exempt_pause:
+            paused = False
+        if exempt_pause:
+            pass
+        elif st['n'] >= int(w['pause_min_trades']) and st['pf'] is not None and st['pf'] < float(w['pause_pf']):
             paused = True
         elif was_paused and (st['n'] == 0 or (st['pf'] is not None and st['pf'] >= float(w['unpause_pf']))):
             paused = False
@@ -684,6 +690,9 @@ def model_weight(weights, model, s):
         return {'risk_pct': risk_cap(model, s), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
     o = (weights or {}).get('models', {}).get(model)
     if o:
+        if o.get('paused') and model in set(s['weighting'].get('adaptive_pause_exempt_models') or []):
+            # сохранённая пауза исключённой модели снимается сразу (не ждём суточного пересчёта)
+            o = dict(o, paused=False, risk_pct=default_risk(model, s), basis='pause_exempt', status='активна')
         return dict(o, risk_pct=min(float(o.get('risk_pct', 0)), risk_cap(model, s)))
     return {'risk_pct': default_risk(model, s), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
 
