@@ -320,3 +320,6 @@ BTC 4H: RANGE
 
 ## Таймаут workflow (12.12.2026)
 `timeout-minutes` job `scan` в `.github/workflows/skan.yml` увеличен с 12 до 20: скан занимает ~11–13 минут и при лимите 12 минут обрывался.
+
+## PUMP_FADE без паузы адаптивных весов (12.12.2026)
+`weighting.adaptive_pause_exempt_models` (по умолчанию `["PUMP_FADE_SHORT_15M_1H"]`) — модели из списка не получают паузу адаптивных весов. PUMP_FADE сохраняет риск низкого приоритета ≤ 1% и плечо ≤ 5×.
