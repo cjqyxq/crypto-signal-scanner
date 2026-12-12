@@ -176,7 +176,14 @@
     "reduce_at_pct": 2.0,
     "reduce_factor": 0.5,
     "stop_at_pct": 3.0,
-    "disabled_until": "2026-12-12T00:00:00Z"
+    "disabled_until": "2026-12-12T00:00:00Z",
+    "signal_only": {
+      "enabled": true,
+      "lead_min": 5,
+      "extra_bars": 1,
+      "min_window_min": 60,
+      "max_window_hours": 12
+    }
   },
   "majors_only": {
     "manual": false,

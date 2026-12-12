@@ -92,7 +92,10 @@ DEFAULTS = {
     'protection': {'enabled': True, 'reduce_at_pct': 2.0, 'reduce_factor': 0.5, 'stop_at_pct': 3.0,
                    # временное отключение ВСЕХ стопов по дневному убытку (−2% ×0.5, −3% пауза, жёсткий −6.7%) до указанного момента UTC;
                    # после него защита включается сама. null/'' — без отключения.
-                   'disabled_until': '2026-12-12T00:00:00Z'},
+                   'disabled_until': '2026-12-12T00:00:00Z',
+                   # защита и понижения этапа по просадке считают ТОЛЬКО сделки по отправленным сигналам сканера;
+                   # ручные сделки пользователя не учитываются (enabled=false — прежнее поведение: весь PnL счёта)
+                   'signal_only': {'enabled': True, 'lead_min': 5, 'extra_bars': 1, 'min_window_min': 60, 'max_window_hours': 12}},
     'majors_only': {'manual': False, 'auto': True, 'symbols': ['BTC-USDT', 'ETH-USDT', 'SOL-USDT'],
                     'auto_on_shock': True, 'auto_on_protection': True},
     'ranking': {'enabled': True, 'min_trades': 10, 'disable_pf': 0.9, 'disable_min_trades': 15, 'boost_pf': 1.3},
@@ -584,6 +587,73 @@ def update_outcomes(book, index, now, market=None, s=None):
                         v['status'] = 'closed'
         elif t.get('status') == 'invalid':
             del book[sid]
+
+
+def signal_only_cfg(s):
+    return dict((s.get('protection') or {}).get('signal_only') or {})
+
+
+def signal_trades(ps, acct, s):
+    """Сделки счёта BingX, относящиеся к ОТПРАВЛЕННЫМ сигналам сканера (только в памяти).
+    -> список закрытых/открытых сделок с полем signal_id, либо None, если истории сделок нет (тогда — свой учёт сканера).
+    Совпадение: тот же символ и та же сторона, что у сигнала из `sent`; позиция открыта в окне
+    [время отправки сигнала − lead_min; время отправки + окно], где окно = valid_bars лимитного входа × ТФ сигнала
+    + extra_bars × ТФ (срок отмены входа + запас), но не меньше min_window_min и не больше max_window_hours.
+    Каждая сделка и каждый сигнал используются один раз (ближайшие по времени пары первыми). Цена входа не сравнивается."""
+    if not acct or acct.get('trades') is None:
+        return None
+    cfg = signal_only_cfg(s)
+    lead = float(cfg.get('lead_min', 5)) * 60_000
+    vb = int(((s.get('limit_entry') or {}).get('valid_bars', 2)) or 2)
+    extra = int(cfg.get('extra_bars', 1))
+    lo_w = float(cfg.get('min_window_min', 60)) * 60_000
+    hi_w = float(cfg.get('max_window_hours', 12)) * 3_600_000
+    sigs = []
+    for sid, v in (ps.get('sent') or {}).items():
+        if not v.get('ts') or not v.get('side') or not v.get('symbol'):
+            continue
+        frame = str(sid).split(':')[1] if str(sid).count(':') >= 2 else '1h'
+        step = FRAME_MS.get(frame, 3_600_000)
+        win = min(max((vb + extra) * step, lo_w), hi_w)
+        sigs.append({'id': sid, 'sym': portfolio.base_symbol(v['symbol']), 'side': str(v['side']).upper(),
+                     't': int(v['ts']), 'win': win})
+    pairs = []
+    trades = list(acct.get('trades') or [])
+    for i, tr in enumerate(trades):
+        for j, sg in enumerate(sigs):
+            if portfolio.base_symbol(tr.get('sym')) != sg['sym'] or str(tr.get('side')).upper() != sg['side']:
+                continue
+            dt = int(tr.get('entry_t') or 0) - sg['t']
+            if -lead <= dt <= sg['win']:
+                pairs.append((abs(dt), i, j))
+    used_t, used_s = set(), set()
+    out = []
+    for _, i, j in sorted(pairs):
+        if i in used_t or j in used_s:
+            continue
+        used_t.add(i); used_s.add(j)
+        out.append(dict(trades[i], signal_id=sigs[j]['id']))
+    return out
+
+
+def signal_only_day_pct(matched, now, base):
+    """Результат суток UTC в % от базы: только реализованный PnL ЗАКРЫТЫХ сделок по сигналам, закрытых в текущие сутки."""
+    day0 = now // DAY_MS * DAY_MS
+    pnl = sum(float(t.get('pnl') or 0.0) for t in matched
+              if t.get('closed') and t.get('exit_t') and int(t['exit_t']) >= day0)
+    return pnl / base * 100 if base > 0 else 0.0
+
+
+def signal_only_drawdown(matched, since_ms, base):
+    """(чистый реализованный PnL с since_ms, условное «эквити», условный «пик») по закрытым сделкам сигналов.
+    Кривая = база + накопленный PnL; просадка считается от максимума кривой. Ручные сделки не участвуют."""
+    rows = sorted((t for t in matched if t.get('closed') and t.get('exit_t') and int(t['exit_t']) >= int(since_ms or 0)),
+                  key=lambda t: int(t['exit_t']))
+    cum = peak = 0.0
+    for t in rows:
+        cum += float(t.get('pnl') or 0.0)
+        peak = max(peak, cum)
+    return cum, base + cum, base + peak
 
 
 def realized_today(sent, now, default_risk):
@@ -1804,7 +1874,22 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     # ступени риска от эквити (только полный этап; пик — в памяти из истории дохода BingX, в файлы/state не попадает)
     cap_public = stage['cap']
     etcfg = s.get('equity_tiers') or {}
+    so_cfg = signal_only_cfg(s)
+    so_on = bool(so_cfg.get('enabled', True))
+    so_matched = signal_trades(ps, acct, s) if so_on else None
+    so_base = float(s['deposit_usd'])
+    if so_on and so_matched is not None:
+        _since = bingx_account.parse_date_ms((s.get('account') or {}).get('count_trades_since', ''))
+        _net, _eq_sig, _pk_sig = signal_only_drawdown(so_matched, _since, so_base)
     eq_tier = equity_tier(etcfg, equity, acct.get('peak_equity') if acct else None) if stage['name'] != 'ramp' else None
+    if so_on and eq_tier is not None:                # ступени эквити: сама ступень — по эквити, понижение за просадку — только по сделкам сигналов
+        eq_tier = equity_tier(etcfg, equity, equity)           # peak = equity → просадки счёта нет
+        if so_matched is not None and eq_tier is not None and _pk_sig > 0 \
+                and (_pk_sig - _eq_sig) / _pk_sig * 100 >= float(etcfg.get('drawdown_step_down_pct', 15.0)):
+            risks_ = [float(x) for x in etcfg.get('risk_pct', [2.0, 2.5, 3.0])]
+            k_ = risks_.index(eq_tier['risk']) if eq_tier['risk'] in risks_ else 0
+            if k_ > 0:
+                eq_tier = dict(eq_tier, risk=risks_[k_ - 1], stepped_down=True)
     tier_factor = (eq_tier['risk'] / float(s['risk_pct'])) if (eq_tier and float(s['risk_pct']) > 0) else 1.0
     hard_cap = float(etcfg.get('hard_cap_pct', 3.0)) if etcfg.get('enabled') else None
     if eq_tier:
@@ -1814,8 +1899,19 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         stage['cap'] = round(min(float(stage['cap']) * tier_factor, hard_cap or 1e9), 4)
     rs_stage = None
     if rs_on:
-        rs_stage = risk_stage_choice(rscfg, stage.get('count'), acct.get('net_pnl_since') if acct else None,
-                                     equity, acct.get('peak_equity') if acct else None)
+        if so_on:
+            # net PnL и просадка — только по сделкам, совпавшим с отправленными сигналами; без истории сделок —
+            # собственный учёт сканера по отправленным сигналам (ручные сделки не влияют)
+            if so_matched is not None:
+                _np, _e, _p = _net, _eq_sig, _pk_sig
+            else:
+                _np = sum(float(v['r']) * float(v.get('risk_pct', s['risk_pct'])) for v in ps['sent'].values()
+                          if v.get('status') == 'closed' and isinstance(v.get('r'), (int, float)))
+                _e = _p = None
+            rs_stage = risk_stage_choice(rscfg, stage.get('count'), _np, _e, _p)
+        else:
+            rs_stage = risk_stage_choice(rscfg, stage.get('count'), acct.get('net_pnl_since') if acct else None,
+                                         equity, acct.get('peak_equity') if acct else None)
         hard_cap = rs_stage['cap']
         stage['cap'] = rs_stage['base']
         stage['rs'] = rs_stage['stage']
@@ -1891,7 +1987,15 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     sent_today = [sid for sid, v in ps['sent'].items() if v.get('ts', 0) >= day0]
     day_r, day_pct, day_closed = realized_today(ps['sent'], now, s['risk_pct'])
     acct_day = bool(acct and acct.get('pnl_today') is not None)
-    if acct_day:                                     # реальный PnL суток (реализованный + комиссии + нереализованный)
+    sig_day = False                                  # результат суток посчитан только по сделкам отправленных сигналов
+    if so_on and acct_day:
+        base = (float(equity) - acct['pnl_today']) if equity else float(s['deposit_usd'])
+        base = base if base > 0 else float(s['deposit_usd'])
+        if so_matched is not None:
+            day_pct = signal_only_day_pct(so_matched, now, base)
+        # иначе day_pct остаётся собственным учётом сканера по отправленным сигналам (realized_today)
+        sig_day = True
+    elif acct_day:                                   # реальный PnL суток (реализованный + комиссии + нереализованный)
         base = (float(equity) - acct['pnl_today']) if equity else float(s['deposit_usd'])
         day_pct = acct['pnl_today'] / (base if base > 0 else float(s['deposit_usd'])) * 100
     halted = day_pct <= -float((prot_over or {}).get('halt_at_pct', s['daily_loss_limit_pct']))
@@ -2093,19 +2197,21 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     reduce_key = 'PUBLIC_PROTECT_REDUCE:' + day_key
     if tier == 'REDUCE' and reduce_key not in state.get('notified', {}):
         notifications.append((reduce_key,
-            (f"🛡 Защита: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
+            (f"🛡 Защита: результат сделок по сигналам сканера за сутки UTC {day_pct:+.1f}% " if sig_day else f"🛡 Защита: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
              f"🛡 Защита: бумажный результат отправленных сигналов за сутки UTC {day_r:+.2f}R ≈ {day_pct:+.1f}% депозита ")
             + f"(порог −{float(prot['reduce_at_pct']):g}%). Риск следующих сигналов ×{protect_factor:g} до 00:00 UTC."))
     if tier == 'STOP' and not halted and stop_key not in state.get('notified', {}) \
             and halt_key not in state.get('notified', {}):
         notifications.append((stop_key,
-            (f"⛔ Пауза до 00:00 UTC: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
+            (f"⛔ Пауза до 00:00 UTC: результат сделок по сигналам сканера за сутки UTC {day_pct:+.1f}% " if sig_day else f"⛔ Пауза до 00:00 UTC: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
              f"⛔ Пауза до 00:00 UTC: бумажный результат отправленных сигналов за сутки UTC {day_r:+.2f}R ≈ {day_pct:+.1f}% депозита ")
             + f"(порог −{float(prot['stop_at_pct']):g}%). Новые сигналы не отправляются до следующих суток "
               "(00:00 UTC = 07:00 по Новосибирску)."))
     if halted and halt_key not in state.get('notified', {}) and stop_key not in state.get('notified', {}):
         notifications.append((halt_key,
-            (f"⛔ Дневной лимит убытка: результат по счёту BingX за сутки UTC {day_pct:+.1f}% "
+            (f"⛔ Дневной лимит убытка: результат сделок по сигналам сканера за сутки UTC {day_pct:+.1f}% "
+             f"(лимит −{s['daily_loss_limit_pct']:g}%). " if sig_day else
+             f"⛔ Дневной лимит убытка: результат по счёту BingX за сутки UTC {day_pct:+.1f}% "
              f"(лимит −{s['daily_loss_limit_pct']:g}%). " if acct_day else
              f"⛔ Дневной лимит убытка: бумажный результат отправленных сигналов за сутки UTC "
              f"{day_r:+.2f}R ≈ {day_pct:+.1f}% депозита (лимит −{s['daily_loss_limit_pct']:g}%). ") +
