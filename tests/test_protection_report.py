@@ -84,7 +84,7 @@ class ProtectionTests(tx.Base):
                 'reason': None, 'unrealized': 0.0}                           # −25 / 1025 = −2.44%
         with mock.patch.object(ps, 'ACCOUNT', acct):
             (notes, rep), st = self.go({})
-        self.assertIn('Защита: риск ×0.5', self.sig(notes)[0][1])
+        self.assertNotIn('Защита: риск ×0.5', self.sig(notes)[0][1])      # ручной убыток счёта защиту не включает (13.12.2026)
         self.assertIsNone(rep['protection_tier'])
         blob = json.dumps(st) + json.dumps(rep)
         self.assertNotIn('2.44', blob)

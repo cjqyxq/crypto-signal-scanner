@@ -70,8 +70,7 @@ class RiskLeverageTests(unittest.TestCase):
             (notes, rep), st = prep([prow('1h')], acct(equity=100.0, closed_trades=12, peak_equity=100.0, net_pnl_since=5.0))
         s_ = sigs(notes)
         self.assertEqual(len(s_), 1)
-        self.assertIn('Этап риска 2', s_[0][1])
-        self.assertIn('(1.00%)', s_[0][1])
+        self.assertIn('(1.00%)', s_[0][1])                        # низкий приоритет ≤ 1% на любом этапе
         self.assertIn('Плечо 5×', s_[0][1])
 
     def test_streak_bonus_does_not_raise_above_1pct(self):
