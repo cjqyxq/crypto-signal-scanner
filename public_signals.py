@@ -131,6 +131,20 @@ DEFAULTS = {
                 'structure': False, 'break_bars': 12, 'min_stop_pct': 2.0, 'atr_mult': 1.5, 'max_stop_pct': 10.0,
                 'min_quote_volume_usd': 50000, 'max_symbols': 600, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 70,
                 'max_new_per_run': 3, 'max_open': 25, 'max_per_day': 24},
+    # RESEARCH_PAPERS: три бумажные модели исследовательского бота (research_papers.py). ТОЛЬКО paper: свой журнал research_paper_log.json,
+    # не попадают в Telegram, grade, риск и защиту. Каждая модель включается отдельным флагом enabled.
+    'research_papers': {'enabled': True,
+                        'core11': ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC', 'SUI'],
+                        'cache_bars': 800, 'bootstrap_bars': 1000, 'bootstrap_per_run': 30, 'workers': 3, 'pace_s': 0.15,
+                        'time_budget_s': 90, 'max_catchup_bars': 3, 'cost_a_each_side': 0.0007, 'cost_b_each_side': 0.0012,
+                        'vwap_range_mr_sens': {'enabled': True, 'vwap_bars': 12, 'z': 1.0, 'er_bars': 72, 'er_max': 0.1,
+                                               'sl_mult': 1.5, 'max_hold_bars': 48},
+                        'mt_m1trend_d1dip': {'enabled': True, 'ret_bars': 720, 'rsi_k': 10, 'hold_bars': 96, 'sl_sigma': 3.0,
+                                             'min_daily_chain': 20},
+                        'c9s2_retail_vs_trend': {'enabled': True, 'lookback': 720, 'lz': 1.0, 'pz': 0.0, 'tp_sigma': 1.5,
+                                                 'sl_sigma': 1.5, 'max_hold_bars': 72, 'lsr_hosts': ['https://fapi.binance.com'],
+                                                 'lsr_max_age_h': 1, 'lsr_warm_per_run': 12, 'lsr_budget_s': 60,
+                                                 'lsr_keep': 760, 'lsr_pace_s': 0.1}},
     # ступени риска от эквити BingX (после разгона): <100$ → 2%, 100–150$ → 2.5%, >150$ → 3%; просадка ≥15% от пика → на ступень ниже.
     # Пик восстанавливается в памяти из истории дохода BingX (GET) и никуда не сохраняется; нет истории → нижняя ступень.
     'equity_tiers': {'enabled': False, 'bounds_usd': [100.0, 150.0], 'risk_pct': [2.0, 2.5, 3.0], 'drawdown_step_down_pct': 15.0,
@@ -204,7 +218,7 @@ DEFAULTS = {
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert', 'equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry', 'rs_long', 'risk_stages')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert', 'equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry', 'rs_long', 'risk_stages', 'research_papers')
 
 
 def _deep(base, over):

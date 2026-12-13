@@ -1,0 +1,699 @@
+"""RESEARCH_PAPERS — три бумажные модели исследовательского бота (ТОЛЬКО paper, в Telegram не уходят).
+
+Модели (логика 1:1 с /workspace/strategy-research: highwr.vwap_range, batch100 f101, cycle9_s2.retail_vs_trend):
+* VWAP_RANGE_MR_SENS_1H_PAPER  — возврат к VWAP12 в боковике (ER72 < 0.1), вход по закрытию 1h-бара.
+* MT_M1TREND_D1DIP_1D_PAPER    — 30д-тренд + дневной RSI(2): решение раз в сутки по закрытию бара 23:00 UTC.
+* C9S2_RETAIL_VS_TREND_1H_PAPER — тренд (SMA720) + контртрендовая толпа (z лог-L/S глобальных аккаунтов Binance USDT-M).
+
+Изоляция: собственный журнал research_paper_log.json (не paper_log.json), собственные кэши; в probe_candidates, grade,
+risk, protection, Telegram ничего не отдаётся. Только публичные GET (BingX klines, Binance /futures/data). Никаких ордеров.
+Сигналы считаются по закрытым 1h-барам BingX (исследование — Binance USDT-M); σ_дневная = std(pct_change 1h, 720 баров,
+min 360) × √24 — как в коде исследования. Вход по ЗАКРЫТИЮ сигнального бара; оценка: внутрибарно по high/low (стоп первым,
+гэп — по open), плюс «close-only» вариант (как в исследовании: выходы по закрытиям) на тех же входах.
+"""
+import json
+import math
+import os
+import time
+import urllib.error
+from concurrent.futures import ThreadPoolExecutor
+
+from pump_fade import parse_klines
+
+H1 = 3_600_000
+KLINE = 'https://open-api.bingx.com/openApi/swap/v3/quote/klines'
+LSR_PATH = '/futures/data/globalLongShortAccountRatio'
+N_VWAP, N_DIP, N_C9 = 'VWAP_RANGE_MR_SENS_1H_PAPER', 'MT_M1TREND_D1DIP_1D_PAPER', 'C9S2_RETAIL_VS_TREND_1H_PAPER'
+MODELS = (N_VWAP, N_DIP, N_C9)
+CORE11 = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC', 'SUI']
+LEDGER_FILE, BARS_FILE, LSR_FILE, SUMMARY_FILE = ('research_paper_log.json', 'research_bars_1h.json',
+                                                   'research_lsr_cache.json', 'research_paper_latest.json')
+DEFAULT = {
+    'enabled': True,
+    'core11': CORE11,
+    'cache_bars': 800, 'bootstrap_bars': 1000, 'bootstrap_per_run': 30, 'workers': 3, 'pace_s': 0.15, 'time_budget_s': 90,
+    'max_catchup_bars': 3, 'cost_a_each_side': 0.0007, 'cost_b_each_side': 0.0012,
+    'vwap_range_mr_sens': {'enabled': True, 'vwap_bars': 12, 'z': 1.0, 'er_bars': 72, 'er_max': 0.1, 'sl_mult': 1.5,
+                           'max_hold_bars': 48},
+    'mt_m1trend_d1dip': {'enabled': True, 'ret_bars': 720, 'rsi_k': 10, 'hold_bars': 96, 'sl_sigma': 3.0, 'min_daily_chain': 20},
+    'c9s2_retail_vs_trend': {'enabled': True, 'lookback': 720, 'lz': 1.0, 'pz': 0.0, 'tp_sigma': 1.5, 'sl_sigma': 1.5,
+                             'max_hold_bars': 72, 'lsr_hosts': ['https://fapi.binance.com'], 'lsr_max_age_h': 1,
+                             'lsr_warm_per_run': 12, 'lsr_budget_s': 60, 'lsr_keep': 760, 'lsr_pace_s': 0.1},
+}
+
+
+# ---------------------------------------------------------------- persistence
+def load_json(path, default):
+    try:
+        with open(path, encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else default
+    except (OSError, ValueError):
+        return default
+
+
+def save_json(path, doc):
+    tmp = str(path) + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(doc, f, ensure_ascii=False, separators=(',', ':'))
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------- hourly grid
+class Grid:
+    """Часовая сетка баров без пропусков: индекс i ↔ t0 + i*H1; отсутствующий бар = None."""
+
+    def __init__(self, bars):
+        bars = sorted(bars, key=lambda b: b['t'])
+        self.t0 = bars[0]['t']
+        n = (bars[-1]['t'] - self.t0) // H1 + 1
+        self.n = n
+        self.o, self.h, self.l, self.c, self.v = ([None] * n for _ in range(5))
+        for b in bars:
+            i = (b['t'] - self.t0) // H1
+            self.o[i], self.h[i], self.l[i], self.c[i], self.v[i] = b['o'], b['h'], b['l'], b['c'], b['v']
+
+    def t(self, i):
+        return self.t0 + i * H1
+
+    def idx(self, t):
+        i = (t - self.t0) // H1
+        return i if 0 <= i < self.n else None
+
+    def full(self, a, b):
+        return a >= 0 and all(self.c[k] is not None for k in range(a, b + 1))
+
+
+def sig1(g, i, w=720, minp=360):
+    """c.pct_change().rolling(720, min_periods=360).std() (ddof=1) на баре i; None, если данных мало."""
+    xs = []
+    for k in range(max(1, i - w + 1), i + 1):
+        a, b = g.c[k - 1], g.c[k]
+        if a is not None and b is not None and a > 0:
+            xs.append(b / a - 1)
+    if len(xs) < minp or len(xs) < 2:
+        return None
+    m = sum(xs) / len(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+
+def sigma_d(g, i):
+    s = sig1(g, i)
+    return None if s is None else s * math.sqrt(24)
+
+
+def vwap_n(g, i, n):
+    """Σ(tp·qv)/Σqv за n баров (включая i); tp=(H+L+C)/3; qv ≈ volume·tp (прокси котируемого объёма Binance)."""
+    if i - n + 1 < 0:
+        return None
+    num = den = 0.0
+    for k in range(i - n + 1, i + 1):
+        if g.c[k] is None:
+            return None
+        tp = (g.h[k] + g.l[k] + g.c[k]) / 3
+        w = max(g.v[k], 0.0) * tp
+        num += tp * w
+        den += w
+    return num / den if den > 0 else None
+
+
+def er_n(g, i, n):
+    """|ln(C_i/C_{i-n})| / Σ_{n баров}|ln(C_k/C_{k-1})|."""
+    if i - n < 0 or not g.full(i - n, i):
+        return None
+    den = sum(abs(math.log(g.c[k] / g.c[k - 1])) for k in range(i - n + 1, i + 1))
+    return abs(math.log(g.c[i] / g.c[i - n])) / den if den > 0 else None
+
+
+# ---------------------------------------------------------------- signals
+def signal_vwap(g, i, cfg):
+    """-> (dict | None, reason). highwr.vwap_range(z=1, er=0.1, vw=12)."""
+    c = cfg
+    if g.c[i] is None:
+        return None, 'NO_BAR'
+    s = sigma_d(g, i)
+    if s is None or s <= 0:
+        return None, 'NO_SIGMA'
+    vw = vwap_n(g, i, int(c['vwap_bars']))
+    if vw is None:
+        return None, 'NO_VWAP'
+    er = er_n(g, i, int(c['er_bars']))
+    if er is None:
+        return None, 'NO_ER'
+    if not er < float(c['er_max']):
+        return None, 'NOT_RANGE'
+    px = g.c[i]
+    dev = (px / vw - 1) / s
+    if dev < -float(c['z']):
+        side = 'LONG'
+    elif dev > float(c['z']):
+        side = 'SHORT'
+    else:
+        return None, 'INSIDE_BAND'
+    dist = abs(vw / px - 1)
+    if not dist > 0:
+        return None, 'NO_DISTANCE'
+    return {'side': side, 'tp_frac': dist, 'sl_frac': float(c['sl_mult']) * dist, 'tp_px': vw, 'sigma_d': s,
+            'max_bars': int(c['max_hold_bars']), 'ind': {'vwap12': vw, 'dev_sigma': round(dev, 4), 'er72': round(er, 4)}}, 'SIGNAL'
+
+
+def daily_closes(g, i):
+    """Дневные закрытия (UTC) из часовых: день валиден при >=18 из 24 баров (как htf('1D')); -> [(day_start_idx, close)]
+    для подряд идущих дней, заканчивающихся днём бара i (бар i = 23:00 UTC)."""
+    out = []
+    day_end = i
+    while day_end - 23 >= 0:
+        a = day_end - 23
+        cl = [g.c[k] for k in range(a, day_end + 1) if g.c[k] is not None]
+        if len(cl) < 18:
+            break
+        last = next(g.c[k] for k in range(day_end, a - 1, -1) if g.c[k] is not None)
+        out.append(last)
+        day_end -= 24
+    out.reverse()
+    return out
+
+
+def rsi2(closes):
+    """_rsi_s(x, 2): ewm(alpha=1/2, adjust=False) по приростам; None, если цепочка < 3 дней."""
+    if len(closes) < 3:
+        return None
+    up = dn = None
+    for k in range(1, len(closes)):
+        d = closes[k] - closes[k - 1]
+        u, w = max(d, 0.0), max(-d, 0.0)
+        up = u if up is None else 0.5 * up + 0.5 * u
+        dn = w if dn is None else 0.5 * dn + 0.5 * w
+    if dn == 0:
+        return 100.0 if up > 0 else None
+    return 100 - 100 / (1 + up / dn)
+
+
+def signal_dip(g, i, cfg):
+    """-> (dict | None, reason). batch100 f101(k=10, H=96) + X_time(sl=3σ_d)."""
+    c = cfg
+    if (g.t(i) // H1) % 24 != 23:
+        return None, 'NOT_DAY_CLOSE'
+    nb = int(c['ret_bars'])
+    if g.c[i] is None or i - nb < 0 or g.c[i - nb] is None:
+        return None, 'NO_RET'
+    m = g.c[i] / g.c[i - nb] - 1
+    if m == 0:
+        return None, 'NO_TREND'
+    s = sigma_d(g, i)
+    if s is None or s <= 0:
+        return None, 'NO_SIGMA'
+    chain = daily_closes(g, i)
+    if len(chain) < int(c['min_daily_chain']):
+        return None, 'NO_DAILY_HISTORY'
+    r2 = rsi2(chain)
+    if r2 is None:
+        return None, 'NO_RSI'
+    k = float(c['rsi_k'])
+    if m > 0 and r2 < k:
+        side = 'LONG'
+    elif m < 0 and r2 > 100 - k:
+        side = 'SHORT'
+    else:
+        return None, 'NO_DIP'
+    return {'side': side, 'tp_frac': None, 'sl_frac': float(c['sl_sigma']) * s, 'tp_px': None, 'sigma_d': s,
+            'max_bars': int(c['hold_bars']), 'ind': {'ret30d': round(m, 5), 'rsi2_daily': round(r2, 3)}}, 'SIGNAL'
+
+
+def zscore_lsr(series, i, w=720, minp=360):
+    """_zscore(log(ratio)) на баре i по словарю {i: log_ratio}; ffill(limit=3) делается до вызова."""
+    xs = [series[k] for k in range(i - w + 1, i + 1) if series.get(k) is not None]
+    if len(xs) < minp or len(xs) < 2 or series.get(i) is None:
+        return None
+    m = sum(xs) / len(xs)
+    sd = math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+    return None if sd <= 0 else (series[i] - m) / sd
+
+
+def lsr_hourly(g, lsr):
+    """{ts: ratio} → {i: ln(ratio)} для бара i берётся запись с timestamp = t_i + 1ч (срез на закрытии бара); ffill(limit=3)."""
+    out, last, gap = {}, None, 0
+    for i in range(g.n):
+        v = lsr.get(str(g.t(i) + H1))
+        if v is not None and v > 0:
+            last, gap = math.log(v), 0
+            out[i] = last
+        elif last is not None and gap < 3:
+            gap += 1
+            out[i] = last
+        else:
+            out[i] = None
+    return out
+
+
+def c9_pre(g, i, cfg):
+    """Тренд + откат без сети. -> (want_long, want_short, r24z, σ_1h, why)."""
+    L = int(cfg['lookback'])
+    if i - L < 0 or not g.full(i - L, i):
+        return False, False, None, None, 'NO_HISTORY'
+    sma = sum(g.c[i - L + 1:i + 1]) / L
+    up = g.c[i] > sma and g.c[i] > g.c[i - L]
+    dn = g.c[i] < sma and g.c[i] < g.c[i - L]
+    s1 = sig1(g, i)
+    if s1 is None or s1 <= 0 or i - 24 < 0 or g.c[i - 24] is None:
+        return False, False, None, None, 'NO_SIGMA'
+    r = (g.c[i] / g.c[i - 24] - 1) / (s1 * math.sqrt(24))
+    pz = float(cfg['pz'])
+    wl, ws = up and r < -pz, dn and r > pz
+    return wl, ws, r, s1, (None if (wl or ws) else 'NO_TREND_PULLBACK')
+
+
+def c9_condition(g, i, cfg, lx):
+    """-> (+1 | -1 | 0, info). up&z<-lz&r24z<-pz → +1; down&z>lz&r24z>pz → -1 (_ev: оба сразу → 0)."""
+    wl, ws, r, s1, why = c9_pre(g, i, cfg)
+    if why:
+        return 0, {'why': why}
+    if lx is None:
+        return 0, {'why': 'NO_LSR'}
+    z = zscore_lsr(lx, i)
+    if z is None:
+        return 0, {'why': 'NO_Z'}
+    lz = float(cfg['lz'])
+    ev = (1 if (wl and z < -lz) else 0) + (-1 if (ws and z > lz) else 0)
+    return ev, {'z': z, 'r24z': r, 'sigma_d': s1 * math.sqrt(24), 'ratio': math.exp(lx[i])}
+
+
+def signal_c9(g, i, cfg, lx):
+    ev, info = c9_condition(g, i, cfg, lx)
+    if ev == 0:
+        return None, info.get('why', 'NO_SIGNAL_Z')
+    prev, _ = c9_condition(g, i - 1, cfg, lx)         # _edge: вход только в момент появления сигнала
+    if prev == ev:
+        return None, 'NOT_ONSET'
+    s = info['sigma_d']
+    return {'side': 'LONG' if ev > 0 else 'SHORT', 'tp_frac': float(cfg['tp_sigma']) * s, 'sl_frac': float(cfg['sl_sigma']) * s,
+            'tp_px': None, 'sigma_d': s, 'max_bars': int(cfg['max_hold_bars']),
+            'ind': {'lsr_z': round(info['z'], 4), 'lsr_ratio': round(info['ratio'], 4), 'ret24_z': round(info['r24z'], 4)}}, 'SIGNAL'
+
+
+# ---------------------------------------------------------------- exits
+def _result(row, v, t, px, reason, bars, cfg):
+    sign = 1 if row['side'] == 'LONG' else -1
+    gross = sign * (px / row['entry'] - 1)
+    ca, cb = 2 * float(cfg['cost_a_each_side']), 2 * float(cfg['cost_b_each_side'])
+    row[v].update(status='closed', exit_t=t, exit=px, reason=reason, bars=bars, gross_pct=round(gross * 100, 4),
+                  net_a_pct=round((gross - ca) * 100, 4), net_b_pct=round((gross - cb) * 100, 4),
+                  r_a=round((gross - ca) / row['sl_frac'], 4), r_b=round((gross - cb) / row['sl_frac'], 4))
+
+
+def step_bar(row, v, b, cfg):
+    """Один закрытый бар b для варианта v ('ib' внутрибарно, 'co' по закрытиям). Возвращает True, если вариант закрыт."""
+    st = row[v]
+    if st['status'] != 'open' or b['t'] <= st['eval_t']:
+        return st['status'] != 'open'
+    st['eval_t'] = b['t']
+    age = (b['t'] - row['signal_open_ms']) // H1          # 1 = первый бар после входа
+    L = row['side'] == 'LONG'
+    sl, tp = row['stop'], row['take']
+    if v == 'ib':
+        sl_hit = b['l'] <= sl if L else b['h'] >= sl
+        tp_hit = tp is not None and (b['h'] >= tp if L else b['l'] <= tp)
+        if sl_hit:                                         # оба в одной свече → стоп первым; гэп — по open
+            px = min(b['o'], sl) if L else max(b['o'], sl)
+            _result(row, v, b['t'] + H1, px, 'stop' if not tp_hit else 'both_stop_first', age, cfg)
+            return True
+        if tp_hit:
+            _result(row, v, b['t'] + H1, tp, 'take', age, cfg)
+            return True
+    else:
+        sl_hit = b['c'] <= sl if L else b['c'] >= sl
+        tp_hit = tp is not None and (b['c'] >= tp if L else b['c'] <= tp)
+        if sl_hit or tp_hit:
+            _result(row, v, b['t'] + H1, b['c'], 'stop' if sl_hit else 'take', age, cfg)
+            return True
+    if age >= row['max_bars']:
+        _result(row, v, b['t'] + H1, b['c'], 'time_exit', age, cfg)
+        return True
+    return False
+
+
+def advance_rows(rows, grids, cfg, now_ms=None):
+    for r in rows:
+        if now_ms and r['status'] == 'open' and now_ms - r['entry_t'] > (r['max_bars'] + 24) * H1:
+            for v in ('ib', 'co'):                           # нет свежих баров дольше суток после срока — снимаем с учёта
+                if r[v]['status'] == 'open':
+                    r[v]['status'] = 'expired'
+            r['status'] = 'expired'
+            continue
+        g = grids.get(r['symbol'])
+        if g is None or (r['ib']['status'] != 'open' and r['co']['status'] != 'open'):
+            continue
+        for k in range(g.n):
+            if g.c[k] is None or g.t(k) <= r['signal_open_ms']:
+                continue
+            b = {'t': g.t(k), 'o': g.o[k], 'h': g.h[k], 'l': g.l[k], 'c': g.c[k]}
+            for v in ('ib', 'co'):
+                if r[v]['status'] == 'open':
+                    step_bar(r, v, b, cfg)
+        r['status'] = r['ib']['status']
+
+
+def make_row(model, sym, frame, sig, g, i, now_ms, core11):
+    entry = g.c[i]
+    sign = 1 if sig['side'] == 'LONG' else -1
+    stop = entry * (1 - sign * sig['sl_frac'])
+    take = entry * (1 + sign * sig['tp_frac']) if sig['tp_frac'] else None
+    t = g.t(i)
+    base = {'status': 'open', 'eval_t': t}
+    return {'id': f'{sym}:{frame}:{model}:{t}', 'strategy': model, 'symbol': sym, 'frame': frame, 'side': sig['side'],
+            'signal_open_ms': t, 'entry_t': t + H1, 'entry': entry, 'stop': stop, 'take': take, 'sl_frac': sig['sl_frac'],
+            'max_bars': sig['max_bars'], 'sigma_d': sig['sigma_d'], 'in_core11': sym in core11, 'status': 'open',
+            'registered_at_ms': now_ms, 'late_bars': max(0, (now_ms - (t + H1)) // H1), 'ind': sig['ind'],
+            'ib': dict(base), 'co': dict(base), 'source': 'BingX'}
+
+
+# ---------------------------------------------------------------- Binance L/S ratio (public GET)
+class LsrError(Exception):
+    pass
+
+
+def lsr_fetch(ext, hosts, sym, limit, end_ms=None):
+    """Публичный GET /futures/data/globalLongShortAccountRatio (1h). -> [(ts, ratio)]; LsrError с причиной."""
+    p = {'symbol': sym + 'USDT', 'period': '1h', 'limit': int(limit)}
+    if end_ms:
+        p['endTime'] = int(end_ms)
+    last = None
+    for h in hosts:
+        try:
+            doc = ext(h + LSR_PATH, p)
+        except urllib.error.HTTPError as e:
+            last = 'HTTP_%d' % e.code
+            if e.code in (400, 404):
+                raise LsrError('SYMBOL_UNSUPPORTED')
+            continue
+        except Exception as e:
+            last = type(e).__name__
+            continue
+        if not isinstance(doc, list):
+            last = 'BAD_RESPONSE'
+            continue
+        out = []
+        for r in doc:
+            try:
+                out.append((int(r['timestamp']), float(r['longShortRatio'])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
+    raise LsrError(last or 'NO_HOST')
+
+
+def lsr_update(ext, cfg, cache, sym, latest_ts, ctl):
+    """Дополняет кэш символа до latest_ts (≤2 запроса). ctl — счётчик блокировок/бюджета запуска."""
+    cur = cache.setdefault('v', {}).setdefault(sym, {})
+    keep = int(cfg['lsr_keep'])
+    have = sorted(int(k) for k in cur)
+    need_from = latest_ts - (keep - 1) * H1
+    if have and have[-1] >= latest_ts:
+        return
+    hosts = cfg['lsr_hosts']
+    if have and have[-1] >= latest_ts - 400 * H1:        # докачка хвоста
+        rows = lsr_fetch(ext, hosts, sym, min(500, (latest_ts - have[-1]) // H1 + 2))
+        ctl['requests'] += 1
+    else:
+        rows = lsr_fetch(ext, hosts, sym, 500)
+        ctl['requests'] += 1
+        if rows and min(t for t, _ in rows) > need_from:
+            time.sleep(float(cfg['lsr_pace_s']))
+            more = lsr_fetch(ext, hosts, sym, 500, min(t for t, _ in rows) - 1)
+            ctl['requests'] += 1
+            rows = more + rows
+    for t, v in rows:
+        cur[str(t)] = v
+    for k in [k for k in cur if int(k) < need_from]:
+        del cur[k]
+
+
+# ---------------------------------------------------------------- stats
+def _agg(rows, v):
+    done = [r for r in rows if r[v]['status'] == 'closed']
+    rs = [r[v]['r_a'] for r in done]
+    wins = [x for x in rs if x > 0]
+    losses = [-x for x in rs if x <= 0]
+    return {'n_closed': len(done), 'n_open': sum(1 for r in rows if r[v]['status'] == 'open'),
+            'win_rate_pct': round(100 * len(wins) / len(done), 1) if done else None,
+            'sum_r_a': round(sum(rs), 3), 'avg_r_a': round(sum(rs) / len(done), 4) if done else None,
+            'sum_r_b': round(sum(r[v]['r_b'] for r in done), 3),
+            'profit_factor_a': round(sum(wins) / sum(losses), 3) if losses else None}
+
+
+def summarize(trades):
+    out = {}
+    for m in MODELS:
+        rows = [r for r in trades if r['strategy'] == m]
+        d = {'total': len(rows)}
+        for side in ('ALL', 'LONG', 'SHORT'):
+            sub = [r for r in rows if side == 'ALL' or r['side'] == side]
+            d[side] = {'intrabar': _agg(sub, 'ib'), 'close_only': _agg(sub, 'co')}
+        d['in_core11'] = {'intrabar': _agg([r for r in rows if r['in_core11']], 'ib'),
+                          'close_only': _agg([r for r in rows if r['in_core11']], 'co')}
+        d['outside_core11'] = {'intrabar': _agg([r for r in rows if not r['in_core11']], 'ib'),
+                               'close_only': _agg([r for r in rows if not r['in_core11']], 'co')}
+        out[m] = d
+    return out
+
+
+# ---------------------------------------------------------------- main entry
+def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sleep):
+    """Один проход. Никогда не бросает исключений. Ничего не отдаёт в probe_candidates / Telegram.
+    fetch — GET BingX (scanner.http_json), ext — GET прочих хостов (Binance public)."""
+    c = dict(DEFAULT, **(cfg or {}))
+    info = {'status': 'OK', 'symbols': 0, 'grids': 0, 'boot': 0, 'new_bar': None, 'entries': {}, 'skips': {},
+            'errors': [], 'lsr_requests': 0}
+    if not c.get('enabled', True):
+        info['status'] = 'DISABLED'
+        return info
+    t0 = time.time()
+    root = str(root)
+    ledger = load_json(os.path.join(root, LEDGER_FILE), {})
+    ledger.setdefault('schema_version', 1)
+    trades = ledger.setdefault('trades', [])
+    prog = ledger.setdefault('progress', {})
+    skips = ledger.setdefault('skips', {})
+    core11 = set(c['core11'])
+    cache = load_json(os.path.join(root, BARS_FILE), {})
+    store = cache.setdefault('bars', {})
+    meta = cache.setdefault('meta', {})
+    last_closed = (now_ms // H1) * H1 - H1                 # открытие последнего закрытого 1h-бара
+    open_syms = {r['symbol'] for r in trades if r['status'] == 'open' or r['co']['status'] == 'open'}
+    syms = list(dict.fromkeys([s for s in scan_symbols] + [s for s in c['core11']] + sorted(open_syms)))
+    info['symbols'] = len(syms)
+    keep = int(c['cache_bars'])
+    # 1) бары из уже скачанного сканером рынка (бесплатно) → кэш
+    for s in syms:
+        bars = marketdata.get((s, '1h'))
+        if bars:
+            merged = {int(b[0]): b for b in store.get(s, [])}
+            for b in bars:
+                if b['t'] + H1 <= now_ms:
+                    merged[b['t']] = [b['t'], b['o'], b['h'], b['l'], b['c'], b['v']]
+            store[s] = [merged[t] for t in sorted(merged)][-keep:]
+            meta.setdefault(s, {})['seen'] = now_ms
+    # 2) догрузка: недостающая история (≥ bootstrap) и символы без свежих баров (открытые позиции / core11)
+    need = int(c['bootstrap_bars']) - 200
+
+    def stale(s):
+        b = store.get(s)
+        return not b or b[-1][0] < last_closed
+
+    def short(s):
+        m = meta.get(s, {})
+        return len(store.get(s, [])) < need and now_ms - int(m.get('boot_t', 0)) > 24 * H1 * 7
+
+    todo = [s for s in syms if stale(s) and s not in marketdata_syms(marketdata)]
+    todo += [s for s in syms if short(s) and s not in todo]
+    todo = todo[:int(c['bootstrap_per_run'])]
+
+    def pull(s):
+        sleep(float(c['pace_s']))
+        lim = int(c['bootstrap_bars']) if short(s) else 120
+        return s, parse_klines(fetch(KLINE, {'symbol': s + '-USDT', 'interval': '1h', 'limit': lim}), now_ms, H1), lim
+
+    if todo:
+        with ThreadPoolExecutor(max_workers=int(c['workers'])) as ex:
+            for f in [ex.submit(pull, s) for s in todo]:
+                if time.time() - t0 > float(c['time_budget_s']):
+                    info['errors'].append('time_budget')
+                    break
+                try:
+                    s, bars, lim = f.result()
+                except Exception as e:
+                    if len(info['errors']) < 5:
+                        info['errors'].append(type(e).__name__)
+                    continue
+                merged = {int(b[0]): b for b in store.get(s, [])}
+                for b in bars:
+                    merged[b['t']] = [b['t'], b['o'], b['h'], b['l'], b['c'], b['v']]
+                store[s] = [merged[t] for t in sorted(merged)][-keep:]
+                if lim >= int(c['bootstrap_bars']):
+                    meta.setdefault(s, {})['boot_t'] = now_ms
+                    info['boot'] += 1
+    for s in [s for s in store if s not in syms and now_ms - int(meta.get(s, {}).get('seen', 0)) > 7 * 24 * H1]:
+        store.pop(s, None)
+        meta.pop(s, None)
+    # 3) сетки
+    grids = {}
+    for s in syms:
+        b = store.get(s)
+        if b and len(b) >= 30:
+            try:
+                grids[s] = Grid([{'t': r[0], 'o': r[1], 'h': r[2], 'l': r[3], 'c': r[4], 'v': r[5]} for r in b])
+            except Exception as e:
+                info['errors'].append('grid_' + type(e).__name__)
+    info['grids'] = len(grids)
+    if grids:                                               # бар, который реально есть в данных (рынок скачан чуть раньше now)
+        last_closed = min(last_closed, max(g.t(g.n - 1) for g in grids.values()))
+    # 4) открытые позиции — по новым барам
+    advance_rows(trades, grids, c, now_ms)
+    ids = {r['id'] for r in trades}
+    # 5) новые сигналы по моделям
+    lsr_cache = load_json(os.path.join(root, LSR_FILE), {})
+    ctl = {'requests': 0, 'blocked': None}
+    ext_budget_t0 = time.time()
+    day_state = {}
+
+    def skip(model, why):
+        skips.setdefault(model, {})[why] = skips.setdefault(model, {}).get(why, 0) + 1
+        info['skips'].setdefault(model, {})[why] = info['skips'].setdefault(model, {}).get(why, 0) + 1
+
+    def open_now(model, sym):
+        return any(r['strategy'] == model and r['symbol'] == sym and r['status'] == 'open' for r in trades)
+
+    def exited_on_bar(model, sym, t):
+        return any(r['strategy'] == model and r['symbol'] == sym and r['ib'].get('exit_t') == t + H1 for r in trades)
+
+    for model, key in ((N_VWAP, 'vwap_range_mr_sens'), (N_DIP, 'mt_m1trend_d1dip'), (N_C9, 'c9s2_retail_vs_trend')):
+        mc = dict(c[key])
+        if not mc.get('enabled', True):
+            continue
+        mc.setdefault('cost_a_each_side', c['cost_a_each_side'])
+        done = int(prog.get(model, 0))
+        if done == 0:
+            bars_todo = [last_closed]                      # первый запуск: только последний бар, без истории
+        else:
+            first = max(done + H1, last_closed - (int(c['max_catchup_bars']) - 1) * H1)
+            bars_todo = list(range(first, last_closed + 1, H1))
+        if not bars_todo or (done and done >= last_closed):
+            continue
+        info['new_bar'] = last_closed
+        n_entries = 0
+        for t in bars_todo:
+            for s in syms:
+                g = grids.get(s)
+                if g is None:
+                    skip(model, 'NO_DATA')
+                    continue
+                i = g.idx(t)
+                if i is None or g.c[i] is None:
+                    skip(model, 'NO_BAR')
+                    continue
+                if open_now(model, s) or exited_on_bar(model, s, t):
+                    continue
+                if model == N_VWAP:
+                    sig, why = signal_vwap(g, i, mc)
+                elif model == N_DIP:
+                    sig, why = signal_dip(g, i, mc)
+                else:
+                    sig, why = None, None
+                    # дешёвый префильтр без сети: тренд + откат по 24ч-доходности
+                    _wl, _ws, _r, _s1, pwhy = c9_pre(g, i, mc)
+                    if pwhy:
+                        why = pwhy
+                    elif ctl['blocked']:
+                        why = 'LSR_' + ctl['blocked']
+                    elif time.time() - ext_budget_t0 > float(mc['lsr_budget_s']):
+                        why = 'LSR_BUDGET'
+                    else:
+                        try:
+                            lsr_update(ext, mc, lsr_cache, s, t + H1, ctl)
+                        except LsrError as e:
+                            why = 'LSR_' + str(e)
+                            if str(e) in ('HTTP_451', 'HTTP_403', 'HTTP_429', 'HTTP_418'):
+                                ctl['blocked'] = str(e)
+                            elif str(e) == 'SYMBOL_UNSUPPORTED':
+                                lsr_cache.setdefault('bad', {})[s] = now_ms
+                        except Exception as e:
+                            why = 'LSR_ERR_' + type(e).__name__
+                        if why is None:
+                            sleep(float(mc['lsr_pace_s']))
+                            have = lsr_cache.get('v', {}).get(s, {})
+                            newest = max((int(k) for k in have), default=0)
+                            if newest < t + H1 - int(mc['lsr_max_age_h']) * H1 + 0:
+                                why = 'LSR_STALE'
+                            else:
+                                lx = lsr_hourly(g, {k: float(v) for k, v in have.items()})
+                                sig, why = signal_c9(g, i, mc, lx)
+                if not sig:
+                    skip(model, why or 'NO_SIGNAL')
+                    continue
+                row = make_row(model, s, '1d' if model == N_DIP else '1h', sig, g, i, now_ms, core11)
+                if row['id'] in ids:
+                    continue
+                trades.append(row)
+                ids.add(row['id'])
+                n_entries += 1
+            prog[model] = t
+        info['entries'][model] = n_entries
+    advance_rows(trades, grids, c, now_ms)
+    info['lsr_requests'] = ctl['requests']
+    info['lsr_blocked'] = ctl['blocked']
+    # 6) прогрев кэша L/S для core11 (и далее по списку), чтобы z был готов к моменту сигнала
+    mc9 = c['c9s2_retail_vs_trend']
+    if mc9.get('enabled', True) and ctl['blocked'] is None:
+        warmed = 0
+        for s in [x for x in syms]:
+            if warmed >= int(mc9['lsr_warm_per_run']) or time.time() - ext_budget_t0 > float(mc9['lsr_budget_s']):
+                break
+            if s in (lsr_cache.get('bad') or {}) and now_ms - int(lsr_cache['bad'][s]) < 7 * 24 * H1:
+                continue
+            have = lsr_cache.get('v', {}).get(s, {})
+            if len(have) >= int(mc9['lsr_keep']) - 40 and max((int(k) for k in have), default=0) >= last_closed:
+                continue
+            try:
+                lsr_update(ext, mc9, lsr_cache, s, last_closed + H1, ctl)
+                warmed += 1
+                sleep(float(mc9['lsr_pace_s']))
+            except LsrError as e:
+                info['lsr_warm_error'] = str(e)
+                if str(e) in ('HTTP_451', 'HTTP_403', 'HTTP_429', 'HTTP_418'):
+                    ctl['blocked'] = str(e)
+                    info['lsr_blocked'] = ctl['blocked']
+                    break
+                if str(e) == 'SYMBOL_UNSUPPORTED':
+                    lsr_cache.setdefault('bad', {})[s] = now_ms
+            except Exception as e:
+                info['lsr_warm_error'] = type(e).__name__
+        info['lsr_warm'] = warmed
+        info['lsr_requests'] = ctl['requests']
+    # 7) сохранение
+    ledger['updated_ms'] = now_ms
+    ledger['trades'] = trades[-5000:]
+    summ = summarize(ledger['trades'])
+    ledger['summary'] = summ
+    try:
+        save_json(os.path.join(root, LEDGER_FILE), ledger)
+        save_json(os.path.join(root, BARS_FILE), cache)
+        save_json(os.path.join(root, LSR_FILE), lsr_cache)
+        save_json(os.path.join(root, SUMMARY_FILE), {'updated_ms': now_ms, 'summary': summ, 'skips': skips,
+                                                      'lsr_blocked': info.get('lsr_blocked')})
+    except OSError as e:
+        info['errors'].append('save_' + type(e).__name__)
+    info['summary'] = {m: {'total': summ[m]['total'], 'open': summ[m]['ALL']['intrabar']['n_open']} for m in MODELS}
+    info['seconds'] = round(time.time() - t0, 1)
+    return info
+
+
+def scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sleep):
+    """Обёртка: любая ошибка → статус, исключения наружу не идут (на live-сканер не влияет)."""
+    try:
+        return _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep)
+    except Exception as e:
+        return {'status': 'ERROR_' + type(e).__name__, 'errors': [str(e)[:120]], 'entries': {}, 'skips': {}}
+
+
+def marketdata_syms(marketdata):
+    return {k[0] for k in marketdata if k[1] == '1h'}

@@ -332,6 +332,65 @@
     "max_open": 25,
     "max_per_day": 24
   },
+  "research_papers": {
+    "enabled": true,
+    "core11": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "BNB",
+      "XRP",
+      "DOGE",
+      "ADA",
+      "AVAX",
+      "LINK",
+      "LTC",
+      "SUI"
+    ],
+    "cache_bars": 800,
+    "bootstrap_bars": 1000,
+    "bootstrap_per_run": 30,
+    "workers": 3,
+    "pace_s": 0.15,
+    "time_budget_s": 90,
+    "max_catchup_bars": 3,
+    "cost_a_each_side": 0.0007,
+    "cost_b_each_side": 0.0012,
+    "vwap_range_mr_sens": {
+      "enabled": true,
+      "vwap_bars": 12,
+      "z": 1.0,
+      "er_bars": 72,
+      "er_max": 0.1,
+      "sl_mult": 1.5,
+      "max_hold_bars": 48
+    },
+    "mt_m1trend_d1dip": {
+      "enabled": true,
+      "ret_bars": 720,
+      "rsi_k": 10,
+      "hold_bars": 96,
+      "sl_sigma": 3.0,
+      "min_daily_chain": 20
+    },
+    "c9s2_retail_vs_trend": {
+      "enabled": true,
+      "lookback": 720,
+      "lz": 1.0,
+      "pz": 0.0,
+      "tp_sigma": 1.5,
+      "sl_sigma": 1.5,
+      "max_hold_bars": 72,
+      "lsr_hosts": [
+        "https://fapi.binance.com"
+      ],
+      "lsr_max_age_h": 1,
+      "lsr_warm_per_run": 12,
+      "lsr_budget_s": 60,
+      "lsr_keep": 760,
+      "lsr_pace_s": 0.1
+    }
+  },
   "equity_tiers": {
     "enabled": false,
     "bounds_usd": [
