@@ -8,7 +8,7 @@ import test_public_signals as tp
 
 DAY = 86_400_000
 NOW = tp.NOW
-M = 'VWAP_RANGE_REV_1H'
+M = 'RS_LONG_VS_BTC_DOWN_1H'   # paper-only модель (VWAP_RANGE_REV_1H переведена в live 14.12.2026)
 S = dict(tp.S)
 
 

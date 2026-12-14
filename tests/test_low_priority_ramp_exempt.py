@@ -26,16 +26,16 @@ class ExemptTests(tx.Base):
         return out, st
 
     def test_default_flag(self):
-        self.assertEqual(ps.DEFAULTS['risk_ramp']['exempt_low_priority_models'], [VWAP, WEAK, PUMP])
+        self.assertEqual(ps.DEFAULTS['risk_ramp']['exempt_low_priority_models'], [VWAP, WEAK, PUMP, 'VWAP_RANGE_REV_1H'])
 
     def test_apply_ramp_keeps_two_models_at_1pct_and_halves_others(self):
         e = ps.apply_ramp(RAMP, {'name': 'ramp'})
-        self.assertEqual(e['low_priority_models'], {VWAP: 0.5, WEAK: 1.0, PUMP: 1.0})
+        self.assertEqual(e['low_priority_models'], {VWAP: 0.5, WEAK: 1.0, PUMP: 1.0, 'VWAP_RANGE_REV_1H': 0.5})
         self.assertEqual(e['risk_pct'], 1.0)
         self.assertEqual(e['weighting']['priority_risk_pct'], 1.0)
         # флаг пустой -> прежнее поведение: ×0.5
         off = dict(RAMP, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], exempt_low_priority_models=[]))
-        self.assertEqual(ps.apply_ramp(off, {'name': 'ramp'})['low_priority_models'], {VWAP: 0.25, WEAK: 0.5, PUMP: 0.5})
+        self.assertEqual(ps.apply_ramp(off, {'name': 'ramp'})['low_priority_models'], {VWAP: 0.25, WEAK: 0.5, PUMP: 0.5, 'VWAP_RANGE_REV_1H': 0.25})
 
     def test_sent_signal_of_low_priority_model_has_1pct_in_ramp(self):
         for m, txt, pct in ((VWAP, 'риск с комиссией $0.40 (0.50%)', 0.5), (WEAK, 'риск с комиссией $0.80 (1.00%)', 1.0)):
