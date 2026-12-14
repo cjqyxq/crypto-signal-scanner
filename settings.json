@@ -5,7 +5,9 @@
     "MTF_LAB_WEEKLY_FLIP_SHORT_1H",
     "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H",
     "ROLLING_VWAP_REV_SHORT_15M",
-    "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER"
+    "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER",
+    "PUMP_FADE_SHORT_15M_1H",
+    "VWAP_RANGE_REV_1H"
   ],
   "paper_only_models": [
     "VP_SUPPORT_LONG_1H",
@@ -17,14 +19,15 @@
     "NEWS_IMPULSE_15M",
     "LIQ_CONTINUATION_15M",
     "LIQ_REVERSAL_15M",
-    "PUMP_FADE_SHORT_15M_1H",
-    "VWAP_RANGE_REV_1H",
     "RS_LONG_VS_BTC_DOWN_1H"
   ],
   "low_priority_models": {
-    "ROLLING_VWAP_REV_SHORT_15M": 1.0,
-    "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER": 1.0
+    "ROLLING_VWAP_REV_SHORT_15M": 0.5,
+    "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER": 1.0,
+    "PUMP_FADE_SHORT_15M_1H": 1.0,
+    "VWAP_RANGE_REV_1H": 0.5
   },
+  "low_priority_max_leverage": 5,
   "low_priority_max_per_day": 2,
   "promote_min_trades": 15,
   "promote_min_pf": 1.0,
@@ -94,7 +97,9 @@
     "offset": 0,
     "exempt_low_priority_models": [
       "ROLLING_VWAP_REV_SHORT_15M",
-      "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER"
+      "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER",
+      "PUMP_FADE_SHORT_15M_1H",
+      "VWAP_RANGE_REV_1H"
     ]
   },
   "account": {
@@ -173,7 +178,14 @@
     "reduce_at_pct": 2.0,
     "reduce_factor": 0.5,
     "stop_at_pct": 3.0,
-    "disabled_until": "2026-12-12T00:00:00Z"
+    "disabled_until": "2026-12-12T00:00:00Z",
+    "signal_only": {
+      "enabled": true,
+      "lead_min": 5,
+      "extra_bars": 1,
+      "min_window_min": 60,
+      "max_window_hours": 12
+    }
   },
   "majors_only": {
     "manual": false,
@@ -321,6 +333,65 @@
     "max_new_per_run": 3,
     "max_open": 25,
     "max_per_day": 24
+  },
+  "research_papers": {
+    "enabled": true,
+    "core11": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "BNB",
+      "XRP",
+      "DOGE",
+      "ADA",
+      "AVAX",
+      "LINK",
+      "LTC",
+      "SUI"
+    ],
+    "cache_bars": 800,
+    "bootstrap_bars": 1000,
+    "bootstrap_per_run": 30,
+    "workers": 3,
+    "pace_s": 0.15,
+    "time_budget_s": 90,
+    "max_catchup_bars": 3,
+    "cost_a_each_side": 0.0007,
+    "cost_b_each_side": 0.0012,
+    "vwap_range_mr_sens": {
+      "enabled": true,
+      "vwap_bars": 12,
+      "z": 1.0,
+      "er_bars": 72,
+      "er_max": 0.1,
+      "sl_mult": 1.5,
+      "max_hold_bars": 48
+    },
+    "mt_m1trend_d1dip": {
+      "enabled": true,
+      "ret_bars": 720,
+      "rsi_k": 10,
+      "hold_bars": 96,
+      "sl_sigma": 3.0,
+      "min_daily_chain": 20
+    },
+    "c9s2_retail_vs_trend": {
+      "enabled": true,
+      "lookback": 720,
+      "lz": 1.0,
+      "pz": 0.0,
+      "tp_sigma": 1.5,
+      "sl_sigma": 1.5,
+      "max_hold_bars": 72,
+      "lsr_hosts": [
+        "https://fapi.binance.com"
+      ],
+      "lsr_max_age_h": 1,
+      "lsr_warm_per_run": 12,
+      "lsr_budget_s": 60,
+      "lsr_keep": 760,
+      "lsr_pace_s": 0.1
+    }
   },
   "equity_tiers": {
     "enabled": false,
@@ -510,6 +581,9 @@
     "pause_min_trades": 15,
     "pause_pf": 0.8,
     "unpause_pf": 1.0,
+    "adaptive_pause_exempt_models": [
+      "PUMP_FADE_SHORT_15M_1H"
+    ],
     "default_risk_pct": {
       "BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H": 1.5
     },

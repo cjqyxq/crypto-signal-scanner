@@ -64,14 +64,15 @@ class ManualAccountingTests(unittest.TestCase):
         self.assertEqual(ps.ramp_stage(st, ps.DEFAULTS, real_count=10)['name'], 'full')
 
     def test_daily_protection_from_account_pnl_without_signals(self):
+        # с 13.12.2026 ручной убыток по счёту защиту НЕ включает: считаются только сделки по отправленным сигналам
         it = tba.IntegrationTests()
-        a = tba.acct(equity=194.0, pnl_today=-6.0, closed_trades=1)                     # ручной убыток: −6/(194+6) = −3% -> СТОП
+        a = tba.acct(equity=194.0, pnl_today=-6.0, closed_trades=1)                     # ручной убыток: −3%
         (notes, rep), st, root, log = it.prep([tba.row()], a)
-        self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')], [])
-        self.assertIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])
-        a = tba.acct(equity=196.0, pnl_today=-4.0, closed_trades=1)                     # −2% -> риск ×0.5
+        self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)
+        self.assertNotIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])
+        a = tba.acct(equity=196.0, pnl_today=-4.0, closed_trades=1)                     # ручной убыток −2%
         (notes, rep), st, root, log = it.prep([tba.row()], a)
-        self.assertIn('Защита: риск ×0.5', notes[0][1])
+        self.assertNotIn('Защита: риск ×0.5', notes[0][1])
 
 
 # ---------- 2. комиссии ----------

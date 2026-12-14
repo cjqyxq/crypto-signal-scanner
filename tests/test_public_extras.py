@@ -326,9 +326,9 @@ class RiskScaleTests(Base):
         w = s['weighting']
         self.assertEqual((s['risk_pct'], s['daily_loss_limit_pct'], s['max_signals_per_day'], s['max_leverage']), (2.0, 6.7, 4, 5))
         self.assertEqual((w['priority_risk_pct'], w['positive_risk_pct'], w['nonpositive_risk_pct']), (2.0, 1.5, 1.0))
-        self.assertEqual(s['low_priority_models'], {VWAP: 1.0, WEAK: 1.0})
+        self.assertEqual(s['low_priority_models'], {VWAP: 0.5, WEAK: 1.0, 'PUMP_FADE_SHORT_15M_1H': 1.0, 'VWAP_RANGE_REV_1H': 0.5})
         w0 = ps.compute_weights([SHORT1, SHORT2, LONG, VWAP, WEAK], {}, None, NOW, s)
-        self.assertEqual([w0[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [2.0, 2.0, 1.5, 1.0, 1.0])
+        self.assertEqual([w0[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [2.0, 2.0, 1.5, 0.5, 1.0])
 
     def test_low_priority_capped_at_1pct_even_when_best(self):
         s = ps.load_settings('/nonexistent')
@@ -401,9 +401,9 @@ class RampTests(Base):
                          (1.0, 1.0, 0.75, 0.5))
         self.assertEqual(w['default_risk_pct'], {LONG: 0.75})
         self.assertEqual(w['default_risk_pct_other'], 1.0)
-        self.assertEqual(e['low_priority_models'], {VWAP: 1.0, WEAK: 1.0})   # исключены из рампа (exempt_low_priority_models)
+        self.assertEqual(e['low_priority_models'], {VWAP: 0.5, WEAK: 1.0, 'PUMP_FADE_SHORT_15M_1H': 1.0, 'VWAP_RANGE_REV_1H': 0.5})   # исключены из рампа (exempt_low_priority_models)
         f = ps.apply_ramp(self.RAMP, {'name': 'full'})
-        self.assertEqual((f['risk_pct'], f['weighting']['positive_risk_pct'], f['low_priority_models'][VWAP]), (2.0, 1.5, 1.0))
+        self.assertEqual((f['risk_pct'], f['weighting']['positive_risk_pct'], f['low_priority_models'][VWAP]), (2.0, 1.5, 0.5))
 
     def test_ramp_signal_risk_and_stage_line(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(3), settings=self.RAMP)
@@ -416,7 +416,7 @@ class RampTests(Base):
     def test_ramp_default_weights_per_model(self):
         (notes, rep), st = self.run_prepare([], state=self.state(0), settings=self.RAMP)
         w = st['public_signals']['weights']['models']
-        self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [1.0, 1.0, 0.75, 1.0, 1.0])
+        self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [1.0, 1.0, 0.75, 0.5, 1.0])
 
     def test_full_stage_after_ten_closed(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(10), settings=self.RAMP)
@@ -424,7 +424,7 @@ class RampTests(Base):
         self.assertIn('риск с комиссией $1.60 (2.00%)', text)
         self.assertIn('Этап: полный риск', text)
         w = st['public_signals']['weights']['models']
-        self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [2.0, 2.0, 1.5, 1.0, 1.0])
+        self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [2.0, 2.0, 1.5, 0.5, 1.0])
 
     def test_switch_recomputes_weights_between_runs(self):
         state = self.state(9)

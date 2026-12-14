@@ -79,13 +79,11 @@ class SignalRiskTests(unittest.TestCase):
         self.assertIn('Плечо 10×', t)
 
     def test_stage2_after_10_trades_with_net_profit(self):
+        # с 13.12.2026 плюс по ВСЕМУ счёту (включая ручные сделки) этап 2 не включает: нужен плюс по сделкам сигналов
         with grade('B'):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=10, peak_equity=80.0, net_pnl_since=1.0))
-        self.assertIn('(4.00%)', text(notes))
-        self.assertIn('Этап риска 2: 4% на сделку, грейд A 5% (потолок 5%)', text(notes))
-        with grade('A'):
-            (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=10, peak_equity=80.0, net_pnl_since=1.0))
-        self.assertIn('(5.00%)', text(notes))
+        self.assertIn('(2.00%)', text(notes))
+        self.assertNotIn('Этап риска 2', text(notes))
 
     def test_stage2_not_entered_when_net_not_positive_or_unknown(self):
         for net in (-1.0, 0.0, None):
@@ -95,17 +93,18 @@ class SignalRiskTests(unittest.TestCase):
             self.assertIn('этап 2 не включён', text(notes))
 
     def test_drawdown_from_stage1_falls_back_to_1pct(self):
+        # просадка счёта из-за ручных сделок больше не понижает этап (13.12.2026)
         with grade('A'):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=100.0))
-        self.assertIn('(1.00%)', text(notes))
-        self.assertIn('понижен до 1%', text(notes))
+        self.assertIn('(3.00%)', text(notes))
+        self.assertNotIn('понижен до 1%', text(notes))
 
     def test_low_priority_and_b_transition_stay_1pct(self):
         r = row(strategy=VWAP_LP)
         r['frame'] = '15m'
         with grade('A'):
             (notes, rep), st, root = prep([r], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=5.0))
-        self.assertIn('(1.00%)', text(notes))
+        self.assertIn('вес 0.5% риска', text(notes))
         with grade('B'):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=5.0),
                                           settings=dict(S, only_a_signals=True), regime='TRANSITION')
@@ -118,7 +117,7 @@ class SignalRiskTests(unittest.TestCase):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=80.0), settings=s)
             self.assertIn('(3.00%)', text(notes))                # 2% × 1.5 = 3% = потолок этапа 1
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=1.0), settings=s)
-            self.assertIn('(5.00%)', text(notes))                # 4% × 1.5 = 6% → потолок 5%
+            self.assertIn('(3.00%)', text(notes))                # этап 1 (нет плюса по сигналам): 2% × 1.5 = 3% = потолок
         with grade('A'), mock.patch.object(ps, 'streak_info', return_value={'active': True, 'n': 3}):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=80.0), settings=s)
             self.assertIn('(3.00%)', text(notes))
@@ -142,17 +141,16 @@ class ProtectionScaleTests(unittest.TestCase):
         return sig
 
     def test_stage1_levels(self):
-        self.assertEqual(len(self.day(-1.0)), 1)
-        self.assertIn('(1.00%)', self.day(-2.2)[0][1])            # −2% → риск ×0.5
-        self.assertEqual(len(self.day(-3.4)), 1)                  # старый порог −3% больше не останавливает
-        self.assertEqual(len(self.day(-4.5)), 0)                  # −4% → стоп новых сигналов (≈2 стопа)
-        self.assertEqual(len(self.day(-6.5)), 0)
+        # дневной результат счёта теперь включает ручные сделки и на защиту не влияет (13.12.2026): сигналы идут с полным риском
+        for pnl in (-1.0, -2.2, -3.4, -4.5, -6.5):
+            sig = self.day(pnl)
+            self.assertEqual(len(sig), 1, pnl)
+            self.assertIn('(2.00%)', sig[0][1], pnl)
 
     def test_stage2_levels(self):
         ex = {'closed_trades': 12, 'net_pnl_since': 1.0}
-        self.assertIn('(4.00%)', self.day(-3.0, ex)[0][1])        # этап 2: −3% ещё без защиты
-        self.assertIn('(2.00%)', self.day(-4.3, ex)[0][1])        # −4% → ×0.5
-        self.assertEqual(len(self.day(-9.0, ex)), 0)              # −8% → стоп
+        for pnl in (-3.0, -4.3, -9.0):
+            self.assertEqual(len(self.day(pnl, ex)), 1, pnl)
 
     def test_override_still_disables_protection(self):
         s = dict(S, protection=dict(S['protection'], disabled_until='2099-01-01T00:00:00Z'))
@@ -166,7 +164,7 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse(s['equity_tiers']['enabled'])
         self.assertFalse(s['early_full_risk']['enabled'])
         self.assertEqual(s['protection']['disabled_until'], '2026-12-12T00:00:00Z')
-        self.assertEqual(s['low_priority_models'][VWAP_LP], 1.0)
+        self.assertEqual(s['low_priority_models'][VWAP_LP], 0.5)
         self.assertEqual(s['b_short_transition']['risk_cap_pct'], 1.0)
         self.assertEqual(s['leverage']['max_by_grade'], {'A': 10, 'B': 5, 'C': 5})
 

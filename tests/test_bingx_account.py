@@ -241,15 +241,15 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(st['public_signals']['stats']['days'][day]['blocked'], {'ACCOUNT_POSITION_OPEN': 1})
 
     def test_daily_limit_from_real_pnl(self):
-        a = acct(equity=190.0, pnl_today=-15.0)                     # −15 / (190+15) = −7.3% <= −6.7%
+        a = acct(equity=190.0, pnl_today=-15.0)                     # −15 / (190+15) = −7.3%: ручной убыток, сигналов нет
         (notes, rep), st, root, log = self.prep([row()], a)
-        self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')], [])
-        self.assertTrue(rep['halted'])
-        self.assertIn('DAILY_LOSS_LIMIT', [x['reason'] for x in rep['skips_this_run']])        # без числа процента
-        self.assertTrue(any(n[0].startswith('PUBLIC_HALT') and 'BingX' in n[1] for n in notes))
+        # с 13.12.2026 дневной лимит считается только по сделкам отправленных сигналов — ручной убыток его не включает
+        self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)
+        self.assertFalse(rep['halted'])
+        self.assertNotIn('DAILY_LOSS_LIMIT', [x['reason'] for x in rep['skips_this_run']])
         (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-10.0))    # −5%: защита (≥3%), но не жёсткий лимит
         self.assertFalse(rep['halted'])
-        self.assertIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])
+        self.assertNotIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])   # ручной убыток −5% тоже не считается
         (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-5.0))     # −2.5% — можно
         self.assertFalse(rep['halted'])
 

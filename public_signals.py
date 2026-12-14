@@ -35,14 +35,17 @@ DEFAULTS = {
     # LIVE-модели (идут в Telegram): три основные + две с пониженным весом
     'active_models': ['OI_PRICE_EXPANSION_PROXY_SHORT_1H', 'MTF_LAB_WEEKLY_FLIP_SHORT_1H',
                       'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H',
-                      'ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER'],
+                      'ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER',
+                      'PUMP_FADE_SHORT_15M_1H', 'VWAP_RANGE_REV_1H'],
     # только бумажный учёт и недельная сводка; в Telegram НЕ отправляются, слоты и дневной лимит не расходуют
     'paper_only_models': ['VP_SUPPORT_LONG_1H', 'OVERSOLD_HL_BREAK_LONG_1H', 'CVD_DIVERGENCE_REV_1H',
                           'BREAKOUT_OI_VOL_4H', 'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H', 'OI_PRICE_EXPANSION_REAL_OI_LONG_1H',
-                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M', 'PUMP_FADE_SHORT_15M_1H', 'VWAP_RANGE_REV_1H',
+                          'NEWS_IMPULSE_15M', 'LIQ_CONTINUATION_15M', 'LIQ_REVERSAL_15M',
                           'RS_LONG_VS_BTC_DOWN_1H'],
     # live-модели с жёстким потолком риска и низшим приоритетом (оригинальные три всегда первыми)
-    'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 1.0, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0},
+    'low_priority_models': {'ROLLING_VWAP_REV_SHORT_15M': 0.5, 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER': 1.0,
+                            'PUMP_FADE_SHORT_15M_1H': 1.0, 'VWAP_RANGE_REV_1H': 0.5},
+    'low_priority_max_leverage': 5,      # плечо низкоприоритетных live-моделей не выше 5×
     'low_priority_max_per_day': 2,       # из max_signals_per_day им доступно не больше стольких слотов
     # промоушен paper -> live вручную (правкой настроек): n >= promote_min_trades и PF > promote_min_pf
     'promote_min_trades': 15,
@@ -63,7 +66,8 @@ DEFAULTS = {
             'max_fetches_per_run': 40, 'time_budget_s': 60, 'timeout_s': 8, 'bars': 200, 'scan_symbols_max': 12,
             'short_flow': True, 'short_minutes': 60, 'agg_max_requests': 24, 'agg_max_pages': 6, 'agg_time_budget_s': 40},
     # разгон риска: пока закрытых live-сигналов < trades_threshold — риск и веса × factor (макс. 1%), дальше полный (2%)
-    'risk_ramp': {'enabled': True, 'trades_threshold': 10, 'factor': 0.5, 'force_stage': None, 'offset': 0, 'exempt_low_priority_models': ['ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER']},
+    'risk_ramp': {'enabled': True, 'trades_threshold': 10, 'factor': 0.5, 'force_stage': None, 'offset': 0, 'exempt_low_priority_models': ['ROLLING_VWAP_REV_SHORT_15M', 'WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER',
+                                                        'PUMP_FADE_SHORT_15M_1H', 'VWAP_RANGE_REV_1H']},
     # READ-ONLY доступ к аккаунту BingX (секреты BINGX_API_KEY / BINGX_SECRET_KEY): эквити для размера, реальные
     # закрытые сделки для разгона риска, дневной PnL для лимита, пропуск монет с открытой позицией. Данные счёта
     # нигде не сохраняются и не логируются (только в Telegram-сообщения владельцу).
@@ -88,7 +92,10 @@ DEFAULTS = {
     'protection': {'enabled': True, 'reduce_at_pct': 2.0, 'reduce_factor': 0.5, 'stop_at_pct': 3.0,
                    # временное отключение ВСЕХ стопов по дневному убытку (−2% ×0.5, −3% пауза, жёсткий −6.7%) до указанного момента UTC;
                    # после него защита включается сама. null/'' — без отключения.
-                   'disabled_until': '2026-12-12T00:00:00Z'},
+                   'disabled_until': '2026-12-12T00:00:00Z',
+                   # защита и понижения этапа по просадке считают ТОЛЬКО сделки по отправленным сигналам сканера;
+                   # ручные сделки пользователя не учитываются (enabled=false — прежнее поведение: весь PnL счёта)
+                   'signal_only': {'enabled': True, 'lead_min': 5, 'extra_bars': 1, 'min_window_min': 60, 'max_window_hours': 12}},
     'majors_only': {'manual': False, 'auto': True, 'symbols': ['BTC-USDT', 'ETH-USDT', 'SOL-USDT'],
                     'auto_on_shock': True, 'auto_on_protection': True},
     'ranking': {'enabled': True, 'min_trades': 10, 'disable_pf': 0.9, 'disable_min_trades': 15, 'boost_pf': 1.3},
@@ -124,6 +131,20 @@ DEFAULTS = {
                 'structure': False, 'break_bars': 12, 'min_stop_pct': 2.0, 'atr_mult': 1.5, 'max_stop_pct': 10.0,
                 'min_quote_volume_usd': 50000, 'max_symbols': 600, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 70,
                 'max_new_per_run': 3, 'max_open': 25, 'max_per_day': 24},
+    # RESEARCH_PAPERS: три бумажные модели исследовательского бота (research_papers.py). ТОЛЬКО paper: свой журнал research_paper_log.json,
+    # не попадают в Telegram, grade, риск и защиту. Каждая модель включается отдельным флагом enabled.
+    'research_papers': {'enabled': True,
+                        'core11': ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC', 'SUI'],
+                        'cache_bars': 800, 'bootstrap_bars': 1000, 'bootstrap_per_run': 30, 'workers': 3, 'pace_s': 0.15,
+                        'time_budget_s': 90, 'max_catchup_bars': 3, 'cost_a_each_side': 0.0007, 'cost_b_each_side': 0.0012,
+                        'vwap_range_mr_sens': {'enabled': True, 'vwap_bars': 12, 'z': 1.0, 'er_bars': 72, 'er_max': 0.1,
+                                               'sl_mult': 1.5, 'max_hold_bars': 48},
+                        'mt_m1trend_d1dip': {'enabled': True, 'ret_bars': 720, 'rsi_k': 10, 'hold_bars': 96, 'sl_sigma': 3.0,
+                                             'min_daily_chain': 20},
+                        'c9s2_retail_vs_trend': {'enabled': True, 'lookback': 720, 'lz': 1.0, 'pz': 0.0, 'tp_sigma': 1.5,
+                                                 'sl_sigma': 1.5, 'max_hold_bars': 72, 'lsr_hosts': ['https://fapi.binance.com'],
+                                                 'lsr_max_age_h': 1, 'lsr_warm_per_run': 12, 'lsr_budget_s': 60,
+                                                 'lsr_keep': 760, 'lsr_pace_s': 0.1}},
     # ступени риска от эквити BingX (после разгона): <100$ → 2%, 100–150$ → 2.5%, >150$ → 3%; просадка ≥15% от пика → на ступень ниже.
     # Пик восстанавливается в памяти из истории дохода BingX (GET) и никуда не сохраняется; нет истории → нижняя ступень.
     'equity_tiers': {'enabled': False, 'bounds_usd': [100.0, 150.0], 'risk_pct': [2.0, 2.5, 3.0], 'drawdown_step_down_pct': 15.0,
@@ -191,12 +212,13 @@ DEFAULTS = {
         'pause_min_trades': 15,       # пауза, если n >= этого и PF < pause_pf
         'pause_pf': 0.8,
         'unpause_pf': 1.0,            # снятие паузы, когда скользящий PF >= этого
+        'adaptive_pause_exempt_models': ['PUMP_FADE_SHORT_15M_1H'],   # эти модели не ставятся на паузу адаптивными весами (остаются со своим риском/капом)
         'default_risk_pct': {'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H': 1.5},
         'default_risk_pct_other': 2.0,
         'weekly_summary': True,
     },
 }
-NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert', 'equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry', 'rs_long', 'risk_stages')
+NESTED = ('account', 'risk_ramp', 'cvd', 'weighting', 'grading', 'btc_shock', 'atr_filter', 'time_exit', 'funding_filter', 'deriv', 'momentum_ls', 'protection', 'filters4h', 'majors_only', 'ranking', 'liquidations', 'news_impulse', 'review', 'leverage', 'partial_be', 'pyramiding', 'streak_boost', 'promotion', 'pump_fade', 'vwap_range', 'b_short_transition', 'position_watch', 'promotion_alert', 'equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry', 'rs_long', 'risk_stages', 'research_papers')
 
 
 def _deep(base, over):
@@ -581,6 +603,73 @@ def update_outcomes(book, index, now, market=None, s=None):
             del book[sid]
 
 
+def signal_only_cfg(s):
+    return dict((s.get('protection') or {}).get('signal_only') or {})
+
+
+def signal_trades(ps, acct, s):
+    """Сделки счёта BingX, относящиеся к ОТПРАВЛЕННЫМ сигналам сканера (только в памяти).
+    -> список закрытых/открытых сделок с полем signal_id, либо None, если истории сделок нет (тогда — свой учёт сканера).
+    Совпадение: тот же символ и та же сторона, что у сигнала из `sent`; позиция открыта в окне
+    [время отправки сигнала − lead_min; время отправки + окно], где окно = valid_bars лимитного входа × ТФ сигнала
+    + extra_bars × ТФ (срок отмены входа + запас), но не меньше min_window_min и не больше max_window_hours.
+    Каждая сделка и каждый сигнал используются один раз (ближайшие по времени пары первыми). Цена входа не сравнивается."""
+    if not acct or acct.get('trades') is None:
+        return None
+    cfg = signal_only_cfg(s)
+    lead = float(cfg.get('lead_min', 5)) * 60_000
+    vb = int(((s.get('limit_entry') or {}).get('valid_bars', 2)) or 2)
+    extra = int(cfg.get('extra_bars', 1))
+    lo_w = float(cfg.get('min_window_min', 60)) * 60_000
+    hi_w = float(cfg.get('max_window_hours', 12)) * 3_600_000
+    sigs = []
+    for sid, v in (ps.get('sent') or {}).items():
+        if not v.get('ts') or not v.get('side') or not v.get('symbol'):
+            continue
+        frame = str(sid).split(':')[1] if str(sid).count(':') >= 2 else '1h'
+        step = FRAME_MS.get(frame, 3_600_000)
+        win = min(max((vb + extra) * step, lo_w), hi_w)
+        sigs.append({'id': sid, 'sym': portfolio.base_symbol(v['symbol']), 'side': str(v['side']).upper(),
+                     't': int(v['ts']), 'win': win})
+    pairs = []
+    trades = list(acct.get('trades') or [])
+    for i, tr in enumerate(trades):
+        for j, sg in enumerate(sigs):
+            if portfolio.base_symbol(tr.get('sym')) != sg['sym'] or str(tr.get('side')).upper() != sg['side']:
+                continue
+            dt = int(tr.get('entry_t') or 0) - sg['t']
+            if -lead <= dt <= sg['win']:
+                pairs.append((abs(dt), i, j))
+    used_t, used_s = set(), set()
+    out = []
+    for _, i, j in sorted(pairs):
+        if i in used_t or j in used_s:
+            continue
+        used_t.add(i); used_s.add(j)
+        out.append(dict(trades[i], signal_id=sigs[j]['id']))
+    return out
+
+
+def signal_only_day_pct(matched, now, base):
+    """Результат суток UTC в % от базы: только реализованный PnL ЗАКРЫТЫХ сделок по сигналам, закрытых в текущие сутки."""
+    day0 = now // DAY_MS * DAY_MS
+    pnl = sum(float(t.get('pnl') or 0.0) for t in matched
+              if t.get('closed') and t.get('exit_t') and int(t['exit_t']) >= day0)
+    return pnl / base * 100 if base > 0 else 0.0
+
+
+def signal_only_drawdown(matched, since_ms, base):
+    """(чистый реализованный PnL с since_ms, условное «эквити», условный «пик») по закрытым сделкам сигналов.
+    Кривая = база + накопленный PnL; просадка считается от максимума кривой. Ручные сделки не участвуют."""
+    rows = sorted((t for t in matched if t.get('closed') and t.get('exit_t') and int(t['exit_t']) >= int(since_ms or 0)),
+                  key=lambda t: int(t['exit_t']))
+    cum = peak = 0.0
+    for t in rows:
+        cum += float(t.get('pnl') or 0.0)
+        peak = max(peak, cum)
+    return cum, base + cum, base + peak
+
+
 def realized_today(sent, now, default_risk):
     """(сумма R, результат в % депозита, число закрытых) по отправленным сигналам, закрытым в текущие сутки UTC."""
     day0 = now // DAY_MS * DAY_MS
@@ -636,7 +725,12 @@ def compute_weights(models, results_by_model, prev, now, s, paper_models=()):
         st = rolling_stats(results_by_model.get(m, []), now, w)
         was_paused = bool((prev or {}).get(m, {}).get('paused'))
         paused = was_paused
-        if st['n'] >= int(w['pause_min_trades']) and st['pf'] is not None and st['pf'] < float(w['pause_pf']):
+        exempt_pause = m in set(w.get('adaptive_pause_exempt_models') or [])
+        if exempt_pause:
+            paused = False
+        if exempt_pause:
+            pass
+        elif st['n'] >= int(w['pause_min_trades']) and st['pf'] is not None and st['pf'] < float(w['pause_pf']):
             paused = True
         elif was_paused and (st['n'] == 0 or (st['pf'] is not None and st['pf'] >= float(w['unpause_pf']))):
             paused = False
@@ -680,6 +774,9 @@ def model_weight(weights, model, s):
         return {'risk_pct': risk_cap(model, s), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
     o = (weights or {}).get('models', {}).get(model)
     if o:
+        if o.get('paused') and model in set(s['weighting'].get('adaptive_pause_exempt_models') or []):
+            # сохранённая пауза исключённой модели снимается сразу (не ждём суточного пересчёта)
+            o = dict(o, paused=False, risk_pct=default_risk(model, s), basis='pause_exempt', status='активна')
         return dict(o, risk_pct=min(float(o.get('risk_pct', 0)), risk_cap(model, s)))
     return {'risk_pct': default_risk(model, s), 'paused': False, 'priority': False, 'avg_r': None, 'n': 0}
 
@@ -1791,7 +1888,22 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     # ступени риска от эквити (только полный этап; пик — в памяти из истории дохода BingX, в файлы/state не попадает)
     cap_public = stage['cap']
     etcfg = s.get('equity_tiers') or {}
+    so_cfg = signal_only_cfg(s)
+    so_on = bool(so_cfg.get('enabled', True))
+    so_matched = signal_trades(ps, acct, s) if so_on else None
+    so_base = float(s['deposit_usd'])
+    if so_on and so_matched is not None:
+        _since = bingx_account.parse_date_ms((s.get('account') or {}).get('count_trades_since', ''))
+        _net, _eq_sig, _pk_sig = signal_only_drawdown(so_matched, _since, so_base)
     eq_tier = equity_tier(etcfg, equity, acct.get('peak_equity') if acct else None) if stage['name'] != 'ramp' else None
+    if so_on and eq_tier is not None:                # ступени эквити: сама ступень — по эквити, понижение за просадку — только по сделкам сигналов
+        eq_tier = equity_tier(etcfg, equity, equity)           # peak = equity → просадки счёта нет
+        if so_matched is not None and eq_tier is not None and _pk_sig > 0 \
+                and (_pk_sig - _eq_sig) / _pk_sig * 100 >= float(etcfg.get('drawdown_step_down_pct', 15.0)):
+            risks_ = [float(x) for x in etcfg.get('risk_pct', [2.0, 2.5, 3.0])]
+            k_ = risks_.index(eq_tier['risk']) if eq_tier['risk'] in risks_ else 0
+            if k_ > 0:
+                eq_tier = dict(eq_tier, risk=risks_[k_ - 1], stepped_down=True)
     tier_factor = (eq_tier['risk'] / float(s['risk_pct'])) if (eq_tier and float(s['risk_pct']) > 0) else 1.0
     hard_cap = float(etcfg.get('hard_cap_pct', 3.0)) if etcfg.get('enabled') else None
     if eq_tier:
@@ -1801,8 +1913,19 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         stage['cap'] = round(min(float(stage['cap']) * tier_factor, hard_cap or 1e9), 4)
     rs_stage = None
     if rs_on:
-        rs_stage = risk_stage_choice(rscfg, stage.get('count'), acct.get('net_pnl_since') if acct else None,
-                                     equity, acct.get('peak_equity') if acct else None)
+        if so_on:
+            # net PnL и просадка — только по сделкам, совпавшим с отправленными сигналами; без истории сделок —
+            # собственный учёт сканера по отправленным сигналам (ручные сделки не влияют)
+            if so_matched is not None:
+                _np, _e, _p = _net, _eq_sig, _pk_sig
+            else:
+                _np = sum(float(v['r']) * float(v.get('risk_pct', s['risk_pct'])) for v in ps['sent'].values()
+                          if v.get('status') == 'closed' and isinstance(v.get('r'), (int, float)))
+                _e = _p = None
+            rs_stage = risk_stage_choice(rscfg, stage.get('count'), _np, _e, _p)
+        else:
+            rs_stage = risk_stage_choice(rscfg, stage.get('count'), acct.get('net_pnl_since') if acct else None,
+                                         equity, acct.get('peak_equity') if acct else None)
         hard_cap = rs_stage['cap']
         stage['cap'] = rs_stage['base']
         stage['rs'] = rs_stage['stage']
@@ -1878,7 +2001,15 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     sent_today = [sid for sid, v in ps['sent'].items() if v.get('ts', 0) >= day0]
     day_r, day_pct, day_closed = realized_today(ps['sent'], now, s['risk_pct'])
     acct_day = bool(acct and acct.get('pnl_today') is not None)
-    if acct_day:                                     # реальный PnL суток (реализованный + комиссии + нереализованный)
+    sig_day = False                                  # результат суток посчитан только по сделкам отправленных сигналов
+    if so_on and acct_day:
+        base = (float(equity) - acct['pnl_today']) if equity else float(s['deposit_usd'])
+        base = base if base > 0 else float(s['deposit_usd'])
+        if so_matched is not None:
+            day_pct = signal_only_day_pct(so_matched, now, base)
+        # иначе day_pct остаётся собственным учётом сканера по отправленным сигналам (realized_today)
+        sig_day = True
+    elif acct_day:                                   # реальный PnL суток (реализованный + комиссии + нереализованный)
         base = (float(equity) - acct['pnl_today']) if equity else float(s['deposit_usd'])
         day_pct = acct['pnl_today'] / (base if base > 0 else float(s['deposit_usd'])) * 100
     halted = day_pct <= -float((prot_over or {}).get('halt_at_pct', s['daily_loss_limit_pct']))
@@ -2016,6 +2147,8 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
         if row['strategy'] in low_priority:          # низкоприоритетные live-модели: никогда выше своего капа (в т.ч. после бонуса серии)
             risk = min(risk, float(low_priority[row['strategy']]), float(s['low_priority_models'].get(row['strategy'], 1e9)))
         lev_max = leverage_max(s, g['grade'])
+        if row['strategy'] in low_priority:          # низкоприоритетные live-модели: плечо не выше 5× (даже при грейде A)
+            lev_max = min(lev_max, float(s.get('low_priority_max_leverage', 5)))
         if b_exc:                                    # B-шорт в TRANSITION: риск ≤ cap (после буста/защиты), плечо ≤ max_leverage
             risk = min(risk, float(bcfg.get('risk_cap_pct', 1.0)))
             lev_max = min(lev_max, float(bcfg.get('max_leverage', 5)))
@@ -2078,19 +2211,21 @@ def prepare(root, paper, lab, state, market, now, contracts_payload=None, settin
     reduce_key = 'PUBLIC_PROTECT_REDUCE:' + day_key
     if tier == 'REDUCE' and reduce_key not in state.get('notified', {}):
         notifications.append((reduce_key,
-            (f"🛡 Защита: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
+            (f"🛡 Защита: результат сделок по сигналам сканера за сутки UTC {day_pct:+.1f}% " if sig_day else f"🛡 Защита: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
              f"🛡 Защита: бумажный результат отправленных сигналов за сутки UTC {day_r:+.2f}R ≈ {day_pct:+.1f}% депозита ")
             + f"(порог −{float(prot['reduce_at_pct']):g}%). Риск следующих сигналов ×{protect_factor:g} до 00:00 UTC."))
     if tier == 'STOP' and not halted and stop_key not in state.get('notified', {}) \
             and halt_key not in state.get('notified', {}):
         notifications.append((stop_key,
-            (f"⛔ Пауза до 00:00 UTC: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
+            (f"⛔ Пауза до 00:00 UTC: результат сделок по сигналам сканера за сутки UTC {day_pct:+.1f}% " if sig_day else f"⛔ Пауза до 00:00 UTC: результат по счёту BingX за сутки UTC {day_pct:+.1f}% " if acct_day else
              f"⛔ Пауза до 00:00 UTC: бумажный результат отправленных сигналов за сутки UTC {day_r:+.2f}R ≈ {day_pct:+.1f}% депозита ")
             + f"(порог −{float(prot['stop_at_pct']):g}%). Новые сигналы не отправляются до следующих суток "
               "(00:00 UTC = 07:00 по Новосибирску)."))
     if halted and halt_key not in state.get('notified', {}) and stop_key not in state.get('notified', {}):
         notifications.append((halt_key,
-            (f"⛔ Дневной лимит убытка: результат по счёту BingX за сутки UTC {day_pct:+.1f}% "
+            (f"⛔ Дневной лимит убытка: результат сделок по сигналам сканера за сутки UTC {day_pct:+.1f}% "
+             f"(лимит −{s['daily_loss_limit_pct']:g}%). " if sig_day else
+             f"⛔ Дневной лимит убытка: результат по счёту BingX за сутки UTC {day_pct:+.1f}% "
              f"(лимит −{s['daily_loss_limit_pct']:g}%). " if acct_day else
              f"⛔ Дневной лимит убытка: бумажный результат отправленных сигналов за сутки UTC "
              f"{day_r:+.2f}R ≈ {day_pct:+.1f}% депозита (лимит −{s['daily_loss_limit_pct']:g}%). ") +

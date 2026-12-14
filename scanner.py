@@ -27,7 +27,7 @@ import bingx_account  # PUBLIC: read-only аккаунт
 import http_retry
 import position_watch
 import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
-import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range, rs_long_vs_btc  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
+import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range, rs_long_vs_btc, research_papers  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
 from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
 from oi_research import CORE as OI_CORE, parse as oi_parse, record as oi_record, evaluate as oi_evaluate
@@ -577,6 +577,13 @@ def main():
         print(f"rs_long: status={_rsi.get('status')} btc_regime={_rsi.get('btc_regime')} universe={_rsi.get('universe')} checked={_rsi.get('checked')} eligible={_rsi.get('eligible')} candidates={_rsi.get('candidates')} seconds={_rsi.get('seconds')} errors={_rsi.get('errors')}")
     except Exception as e:
         print('rs_long: error ('+type(e).__name__+')')
+    try:
+        # RESEARCH_PAPERS: 3 бумажные модели (свой журнал research_paper_log.json); в probe_candidates/Telegram НЕ попадают.
+        _rpi=research_papers.scan(ROOT,marketdata,scan_symbols,int(time.time()*1000),_pub_settings['research_papers'],http_json,http_json)
+        print(f"research_papers: status={_rpi.get('status')} symbols={_rpi.get('symbols')} grids={_rpi.get('grids')} boot={_rpi.get('boot')} new_bar={_rpi.get('new_bar')} entries={_rpi.get('entries')} open={_rpi.get('summary')} lsr_requests={_rpi.get('lsr_requests')} lsr_blocked={_rpi.get('lsr_blocked')} lsr_warm={_rpi.get('lsr_warm')} lsr_warm_error={_rpi.get('lsr_warm_error')} seconds={_rpi.get('seconds')} errors={_rpi.get('errors')}")
+        print('research_papers skips: '+json.dumps(_rpi.get('skips'),ensure_ascii=False,sort_keys=True))
+    except Exception as e:
+        print('research_papers: error ('+type(e).__name__+')')
     print(http_retry.STATS.line())
     # Evaluate previously sampled OI at the last completed hourly close.
     # Today's API response must NEVER be retroactively applied to older bars.
