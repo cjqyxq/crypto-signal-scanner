@@ -123,8 +123,8 @@ class Journal(unittest.TestCase):
         self.assertEqual(pj.HOLDS[vr.NAME], 48)
         import public_signals as ps
         self.assertEqual(ps.DEFAULTS['time_exit']['bars_by_model'][vr.NAME], 48)
-        self.assertIn(vr.NAME, ps.DEFAULTS['paper_only_models'])
-        self.assertNotIn(vr.NAME, ps.DEFAULTS['active_models'])
+        self.assertIn(vr.NAME, ps.DEFAULTS['active_models'])   # live с 14.12.2026 (ранее paper_only)
+        self.assertNotIn(vr.NAME, ps.DEFAULTS['paper_only_models'])
 
 
 class Tags(unittest.TestCase):
