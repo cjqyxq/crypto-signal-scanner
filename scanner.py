@@ -385,7 +385,8 @@ def main():
             pass
         if _bs_env and _bs_setting:
             _bs_bases,_bs_info=binance_perp_filter.cache_whitelist(
-                state,int(time.time()*1000),lambda url: http_json(url))
+                state,int(time.time()*1000),lambda url: http_json(url),
+                fallback_path=str(ROOT/'binance_perp_whitelist.json'))
             _kept,_excl=binance_perp_filter.filter_symbols(scan_symbols,_bs_bases,pinned=pinned)
             scan_symbols=_kept
             universe_info['binance_symbols_only']={
@@ -393,13 +394,15 @@ def main():
                 'status':('BINANCE_LISTED_ONLY' if _bs_bases
                           else 'BINANCE_WHITELIST_UNAVAILABLE_FAIL_OPEN'),
                 'whitelist_count':_bs_info.get('count',0),
+                'whitelist_source':_bs_info.get('source'),
+                'snapshot_utc':_bs_info.get('snapshot_utc'),
                 'cached':_bs_info.get('cached'),
                 'cache_age_hours':_bs_info.get('age_hours'),
                 'error':_bs_info.get('error'),
                 'excluded_bingx_only':_excl,
                 'kept_pinned_off_binance':[x for x in _kept if _bs_bases and x not in _bs_bases]}
             print(f"binance_perp_filter: whitelist={_bs_info.get('count',0)} "
-                  f"selected={len(scan_symbols)} excluded={len(_excl)} "
+                  f"source={_bs_info.get('source')} selected={len(scan_symbols)} excluded={len(_excl)} "
                   f"cached={_bs_info.get('cached')} error={_bs_info.get('error')}")
     except Exception as exc:
         universe_info['binance_symbols_only']={'enabled':True,'status':'FILTER_ERROR_FAIL_OPEN',

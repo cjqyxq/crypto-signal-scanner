@@ -177,5 +177,5 @@
 ## 只扫描 Binance 可下单的币种（2026-12-15）
 - 新增 `binance_perp_filter.py`：解析 Binance `/fapi/v1/exchangeInfo`（PERPETUAL + USDT + TRADING），并提供 1000X 变体映射（`SHIB` ↔ `1000SHIB`）。仅用于「可下单性」过滤，行情数据源仍是 BingX。
 - `scanner.py`：在宇宙选择（`select_bingx_universe`）之后对 `scan_symbols` 做交集过滤；pinned（有未平仓纸面仓位）不过滤；`universe_info.binance_symbols_only` 记录白名单数量、缓存状态、被排除币种。
-- 白名单缓存在 `state.binance_perp`（每天最多刷新一次）；Binance 不可达（如 GitHub runner 被 HTTP 451）时沿用缓存，从未成功获取过则 fail-open（不过滤），并记录 `BINANCE_WHITELIST_UNAVAILABLE_FAIL_OPEN`。
+- 白名单缓存在 `state.binance_perp`（每天最多刷新一次）；Binance 不可达（如 GitHub runner 被 HTTP 451）时沿用缓存，仍不可用则使用仓库快照 `binance_perp_whitelist.json` 兜底（state 同步已排除该文件），从未成功获取过则 fail-open（不过滤），并记录 `BINANCE_WHITELIST_UNAVAILABLE_FAIL_OPEN`。刷新快照：`python binance_perp_filter.py refresh`。
 - 配置：`settings.json → binance_symbols_only: true`（默认开）；环境变量 `BINANCE_SYMBOLS_ONLY=0` 可关闭。测试：`tests/test_binance_perp_filter.py`。

@@ -137,6 +137,44 @@ class CacheWhitelistTests(unittest.TestCase):
         self.assertIsNone(bases)
         self.assertEqual(info['error'], 'RuntimeError')
 
+    def test_repo_snapshot_fallback(self):
+        import json
+        import os
+        import tempfile
+        state = {}
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, 'whitelist.json')
+            with open(path, 'w', encoding='utf-8') as fh:
+                json.dump({'fetched_utc': '2026-12-15T00:00:00Z', 'bases': ['BTC', '1000SHIB']}, fh)
+            bases, info = bf.cache_whitelist(
+                state, 1_700_000_000_000,
+                lambda url: (_ for _ in ()).throw(RuntimeError('451')),
+                fallback_path=path)
+        self.assertEqual(bases, {'BTC', '1000SHIB'})
+        self.assertEqual(info['source'], 'repo_snapshot')
+        self.assertEqual(info['error'], 'RuntimeError')
+
+    def test_repo_snapshot_missing_fail_open(self):
+        state = {}
+        bases, info = bf.cache_whitelist(
+            state, 1_700_000_000_000,
+            lambda url: (_ for _ in ()).throw(RuntimeError('451')),
+            fallback_path='C:/nonexistent/whitelist.json')
+        self.assertIsNone(bases)
+
+    def test_refresh_snapshot_writes_file(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, 'wl.json')
+            doc = bf.refresh_snapshot(path, fetch=lambda url: EXCHANGE_INFO_SUCCESS,
+                                      now_ms=1_700_000_000_000)
+            self.assertEqual(doc['count'], 5)
+            saved = json.loads(open(path, encoding='utf-8').read())
+            self.assertIn('BTC', saved['bases'])
+            self.assertEqual(saved['fetched_utc'], '2023-11-14T22:13:20Z')
+
 
 if __name__ == '__main__':
     unittest.main()

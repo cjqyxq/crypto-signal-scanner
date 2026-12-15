@@ -49,7 +49,7 @@ jobs:
             # 只恢复状态文件（根目录的 json/txt 以及 stats/）。
             # 代码、settings.json、workflow 和 docs 始终从 main 取：以前把整个 state 树恢复
             # 会把 state 分支上的旧版代码和设置拉回来，覆盖 main 的更改。
-            STATE_RESTORE=$(git ls-tree -r --name-only FETCH_HEAD | grep -E '^[^/]+\.(json|txt)$|^stats/' | grep -v -E '^(requirements\.txt|cmc_rank_snapshot\.json|settings\.json)$' || true)
+            STATE_RESTORE=$(git ls-tree -r --name-only FETCH_HEAD | grep -E '^[^/]+\.(json|txt)$|^stats/' | grep -v -E '^(requirements\.txt|cmc_rank_snapshot\.json|settings\.json|binance_perp_whitelist\.json)$' || true)
             if [ -n "$STATE_RESTORE" ]; then
               printf '%s\n' "$STATE_RESTORE" | while IFS= read -r f; do git checkout FETCH_HEAD -- "$f"; done
             fi
@@ -88,7 +88,7 @@ jobs:
           # -f：没有它，如果从 state 分支恢复的文件与工作树不同，git rm 就会拒绝清空索引，
           # 导致代码/settings.json/workflow 混入 state。
           git rm -r -q -f --cached .
-          STATE_FILES=$(ls *.json *.txt 2>/dev/null | grep -v -E '^(requirements|cmc_rank_snapshot|settings)' || true)
+          STATE_FILES=$(ls *.json *.txt 2>/dev/null | grep -v -E '^(requirements|cmc_rank_snapshot|settings|binance_perp_whitelist)' || true)
           git add -f $STATE_FILES
           if [ -d stats ]; then git add -f stats; fi
           git commit -q -m "state $(date -u +%Y-%m-%dT%H:%M:%SZ)"
