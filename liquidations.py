@@ -1,10 +1,10 @@
-"""Ликвидации: Telegram-алерты (информирование) + события для двух paper-моделей LIQ_CONTINUATION_15M / LIQ_REVERSAL_15M.
-Источник 1: публичный OKX /api/v5/public/liquidation-orders (по uly, state=filled; USD = sz × ctVal × bkPx; последние ≤100 событий на монету).
-Источник 2 (резерв, если OKX недоступен с IP раннера): падение Open Interest BingX за час + ценовой ход (косвенно; только алерт, без моделей).
-Семантика направления: ликвидации ЛОНГОВ (принудительная продажа) → «возможное продолжение вниз → смотреть шорт»;
-ликвидации ШОРТОВ → «возможное продолжение вверх → смотреть лонг». Это информация, не торговый приказ.
-Окно алерта — 15 минут; не более max_per_day алертов за сутки UTC, дедуп по (сутки, четверть часа), общий кулдаун.
-События по 15m-барам копятся в state['liq']['bars'] (только рыночные объёмы), по ним строятся paper-кандидаты."""
+"""强平：电报警报（通知）+ 两个纸模型 LIQ_CONTINUATION_15M / LIQ_REVERSAL_15M 的事件。
+来源 1：公共 OKX /api/v5/public/liquidation-orders（按 uly，state=filled；USD = sz × ctVal × bkPx；每个币最后 ≤100 个事件）。
+来源 2（如果无法从跑步者的 IP 中获得 OKX，则保留）：未平仓 BingX 每小时下降 + 价格变动（间接；仅提醒，无模型）。
+方向语义：强平 多单(LONG)（强制出售）→“可能继续向下→观看” 空单(SHORT)»;
+强平 空单(SHORT) →“可能的延续→观看 多单(LONG)“这是信息，而不是贸易订单。
+警报窗口 - 15 分钟；每天不超过 max_per_day 警报（UTC），延迟（天，一刻钟），一般冷却时间。
+1500 万条柱上的事件在状态['liq']['bars'] 中累积（仅市场交易量），并根据它们构建候选论文。"""
 import json
 import time
 import urllib.parse
@@ -26,7 +26,7 @@ def http_json(url, params, timeout=8):
 
 
 def okx_events(fetch, sym, ctval_cache):
-    """-> [(ts_ms, 'long'|'short', usd)] — ликвидированная сторона позиции. Бросает исключение при ошибке OKX."""
+    """-> [(ts_ms, 'long'|'short', usd)] — 头寸的清算方。 OKX 错误引发异常。"""
     uly = sym + '-USDT'
     if sym not in ctval_cache:
         d = fetch(OKX + 'instruments', {'instType': 'SWAP', 'uly': uly})
@@ -48,7 +48,7 @@ def okx_events(fetch, sym, ctval_cache):
 
 
 def bucket(events):
-    """{bar_t: {'long': usd, 'short': usd}} по 15m-барам."""
+    """{bar_t: {'long': usd, 'short': usd}} 15m 条。"""
     out = {}
     for ts, side, usd in events:
         b = out.setdefault(ts // STEP * STEP, {'long': 0.0, 'short': 0.0})
@@ -66,7 +66,7 @@ def window_sum(events, now_ms, minutes):
 
 
 def oi_proxy(state, market, sym, now_ms):
-    """(oi_drop_pct, price_chg_pct) за ~60 мин по сохранённому ряду OI и 15m/1h-свечам; None, если данных нет."""
+    """（oi_drop_pct，price_chg_pct）根据保存的 OI 系列和 15m/1h-约 60 分钟K线;如果没有数据则无。"""
     rows = (state.get('oi_series') or {}).get(sym) or []
     if len(rows) < 2:
         return None
@@ -91,15 +91,15 @@ def fmt_usd(v):
 
 
 def semantics(long_usd, short_usd, dominance=0.6):
-    """(текст направления, доминирующая сторона 'long'|'short'|None)."""
+    """（方向文本，主导侧 "long"|"short"|None）。"""
     tot = long_usd + short_usd
     if tot <= 0:
         return '', None
     if long_usd / tot >= dominance:
-        return 'ликвидации лонгов → возможное продолжение вниз → смотреть шорт', 'long'
+        return '多头被强平 → 可能继续下行 → 关注空单(SHORT)', 'long'
     if short_usd / tot >= dominance:
-        return 'ликвидации шортов → возможное продолжение вверх → смотреть лонг', 'short'
-    return 'ликвидации смешанные — явного перекоса нет', None
+        return '空头被强平 → 可能继续上涨 → 关注多单(LONG)', 'short'
+    return '强平混合，无明显失衡', None
 
 
 def alert_text(window, per_coin, long_usd, short_usd, dominance):
@@ -107,12 +107,12 @@ def alert_text(window, per_coin, long_usd, short_usd, dominance):
     sem, _ = semantics(long_usd, short_usd, dominance)
     top = sorted(per_coin.items(), key=lambda kv: -kv[1])[:4]
     coins = ', '.join(f'{s} {fmt_usd(v)}' for s, v in top if v > 0)
-    return (f"💥 Ликвидации за {window} мин (OKX): ≈{fmt_usd(tot)} всего — лонги {fmt_usd(long_usd)} / шорты {fmt_usd(short_usd)}. "
-            f"По монетам: {coins}. {sem[:1].upper() + sem[1:]}. Только OKX — реальный рынок больше. Это информация, не сигнал.")
+    return (f"💥 强平（近 {window} 分钟, OKX）： 合计 ≈{fmt_usd(tot)} — 多单(LONG) {fmt_usd(long_usd)} / 空单(SHORT) {fmt_usd(short_usd)}. "
+            f"按币种： {coins}. {sem}。OKX 仅覆盖部分市场，真实规模可能更大。仅供参考，不是交易信号。")
 
 
 def run(state, market, now_ms, cfg, fetch=None, sleep=time.sleep):
-    """-> (notifications [(key, text)], info). Никогда не бросает исключений. Заполняет state['liq']['bars'] для моделей."""
+    """->（通知[（键，文本）]，信息）。从不抛出异常。填充模型的状态['liq']['bars']。"""
     info = {'source': None, 'errors': [], 'checked': 0, 'coins_ok': 0}
     if not (cfg or {}).get('enabled', True):
         info['source'] = 'disabled'
@@ -147,7 +147,7 @@ def run(state, market, now_ms, cfg, fetch=None, sleep=time.sleep):
                 if not isinstance(e, ValueError):
                     net_fail += 1
                     if getattr(e, 'code', None) in (451, 403, 418, 429) or net_fail >= 2:
-                        okx_dead = True                # закрыт по IP / два сетевых отказа подряд — остальные монеты не пробуем
+                        okx_dead = True                # 被 IP / 连续两次网络故障关闭 - 我们不尝试其余的硬币
         if ev is not None:
             bk = st['bars'].setdefault(sym, {})
             for t, v in bucket(ev).items():
@@ -174,7 +174,7 @@ def run(state, market, now_ms, cfg, fetch=None, sleep=time.sleep):
         out.append((key, alert_text(window, per_coin, tot_long, tot_short, dom)))
         st['last_alert'] = now_ms
         left -= 1
-    # резерв по OI только если OKX недоступен совсем
+    # 仅当 OKX 根本不可用时才保留 OI
     if fallback and not per_coin and left > 0 and cooldown_ok and not out:
         for sym in fallback:
             px = oi_proxy(state, market, sym, now_ms)
@@ -182,10 +182,10 @@ def run(state, market, now_ms, cfg, fetch=None, sleep=time.sleep):
                 info['source'] = info['source'] or 'oi_fallback'
                 drop, ch = px
                 if drop <= -float(cfg.get('oi_drop_pct', 1.5)) and abs(ch) >= float(cfg.get('oi_price_pct', 1.0)):
-                    who = 'лонгов → возможное продолжение вниз → смотреть шорт' if ch < 0 else 'шортов → возможное продолжение вверх → смотреть лонг'
+                    who = '多头被强平 → 可能继续下行 → 关注空单(SHORT)' if ch < 0 else '空头被强平 → 可能继续上涨 → 关注多单(LONG)'
                     out.append((f'LIQ:{day}:{sym}:{quarter}',
-                                f"💥 Вероятные ликвидации {sym} (по OI BingX): OI {drop:+.1f}% за час, цена {ch:+.1f}% — "
-                                f"похоже на ликвидации {who}. Косвенная оценка (OKX недоступен). Это информация, не сигнал."))
+                                f"💥 疑似强平 {sym}（基于 BingX OI）：OI {drop:+.1f}%/小时, 价格 {ch:+.1f}% — "
+                                f"疑似 {who}。间接信号（OKX 不可用）。仅供参考，不是交易信号。"))
                     st['last_alert'] = now_ms
                     break
     return out, info
@@ -201,12 +201,12 @@ def _atr(bars, n=14):
 
 
 def candidates(state, market, cfg):
-    """Paper-кандидаты по накопленным 15m-событиям.
-    LIQ_CONTINUATION_15M: последний закрытый 15m-бар с каскадом (>= порога, перекос >= model_dominance) → сделка В СТОРОНУ каскада
-      (ликвидации лонгов → SHORT, шортов → LONG); стоп 1.5×ATR14, RR 2, 8 баров.
-    LIQ_REVERSAL_15M: каскад был на предпоследнем баре, а последний бар «закрылся обратно» (против каскада: зелёный и close выше close каскадного бара
-      после ликвидаций лонгов / красный и ниже после шортов) → фейд; стоп за экстремумом каскадного бара (мин. 0.2%), RR 2, 8 баров.
-    -> (список кандидатов, {имя: статус})."""
+    """基于累积 1500 万个事件的论文候选者。
+    LIQ_CONTINUATION_15M：最后关闭的带有级联的 15m 柱（>= 阈值，偏斜 >= model_dominance）→ 交易到级联的一侧
+      (强平 多单(LONG) → SHORT, 空单(SHORT) → LONG); 止损 1.5×ATR14，RR 2，8 条。
+    LIQ_REVERSAL_15M：级联位于倒数第二根柱上，最后一根柱“收盘”（相对于级联：绿色且收盘价高于级联柱的收盘价）
+      之后 强平 多单(LONG) / 红色及以下之后 空单(SHORT)) → 褪色； 止损 超出级联条的极值（最小 0.2%），RR 2、8 个条。
+    -> (候选者名单, {名称: 状态})."""
     status = {CONT: 'NO_EVENTS', REV: 'NO_EVENTS'}
     out = []
     if not (cfg or {}).get('models', True):

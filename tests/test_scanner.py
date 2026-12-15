@@ -53,7 +53,7 @@ class SignalTests(unittest.TestCase):
         self.assertIsNone(scanner.flag_short_proxy(rows))
 
 
-    @unittest.skip('claude_flag.py нет в публичной версии')
+    @unittest.skip('claude_flag.py 不在公共版本中')
     def test_archived_claude_flag_restoration(self):
         from claude_flag import latest_signal
         step = scanner.FRAMES['4h']
@@ -80,7 +80,7 @@ class SignalTests(unittest.TestCase):
         self.assertFalse(any(h['strategy'] == 'CLAUDE_SHORT_4H_RESTORED'
                              for h in scanner.signal('SOL', '4h', rows)))
 
-    @unittest.skip('claude_flag.py нет в публичной версии')
+    @unittest.skip('claude_flag.py 不在公共版本中')
     def test_archived_claude_no_false_breakout(self):
         from claude_flag import latest_signal
         step = scanner.FRAMES['4h']
@@ -190,10 +190,10 @@ class SignalTests(unittest.TestCase):
         self.assertEqual(len(alerts),1)
         key,msg=alerts[0]
         self.assertIn('SKRUSDT',msg)
-        self.assertIn('15м, 30м, 1ч, 4ч',msg)
+        self.assertIn('15m, 30m, 1h, 4h',msg)
         self.assertIn('\n',msg)
         self.assertNotIn('\\n',msg)
-        self.assertIn('Только WATCH',msg)
+        self.assertIn('仅供观察',msg)
         self.assertEqual(key.split(':')[1],'SKR')
 
     def test_watch_alert_six_hour_cooldown_and_escalation(self):

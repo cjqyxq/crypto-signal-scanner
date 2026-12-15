@@ -1,4 +1,4 @@
-"""Портфель BingX (read-only): реконструкция сделок, привязка к сигналам, уведомление о закрытии без утечек в публичный state."""
+"""BingX 投资组合（只读）：重建交易，链接到 信号，通知关闭而不向公众泄露状态。"""
 import contextlib
 import io
 import json
@@ -48,7 +48,7 @@ class BuildTradesTests(unittest.TestCase):
         trs = pf.build_trades([fill('SOL', 'SELL', 50, 2, 1000, pos_side='SHORT'),
                                fill('SOL', 'BUY', 45, 2, 2000, pnl=10.0, pos_side='SHORT')])
         self.assertEqual((trs[0]['side'], trs[0]['closed'], trs[0]['exit']), ('SHORT', True, 45.0))
-        trs = pf.build_trades([fill('SOL', 'BUY', 50, 2, 1000), fill('SOL', 'SELL', 55, 5, 2000, pnl=10.0)])   # разворот
+        trs = pf.build_trades([fill('SOL', 'BUY', 50, 2, 1000), fill('SOL', 'SELL', 55, 5, 2000, pnl=10.0)])   # 逆转
         self.assertEqual([(t['side'], t['closed']) for t in trs], [('LONG', True), ('SHORT', False)])
 
     def test_orphan_close_and_garbage_rows_ignored(self):
@@ -75,16 +75,16 @@ class MatchTests(unittest.TestCase):
         m = pf.match([trade()], s)[0]
         self.assertEqual((m['model'], m['signal_id']), ('M1', 's'))
         self.assertAlmostEqual(m['r'], 2.0)                                  # (104-100)/|100-98|
-        for bad in (trade(entry_t=1000 + 2 * HOUR + MIN),                    # позже 2 часов
-                    trade(entry=102.0),                                      # цена дальше 1%
+        for bad in (trade(entry_t=1000 + 2 * HOUR + MIN),                    # 晚于2小时
+                    trade(entry=102.0),                                      # 价格相差1%以上
                     trade(side='SHORT'), trade(sym='ETH')):
             self.assertIsNone(pf.match([bad], s)[0]['model'])
-        self.assertIsNone(pf.match([trade(entry_t=1000 - 10 * MIN)], s)[0]['model'])   # вход раньше сигнала
+        self.assertIsNone(pf.match([trade(entry_t=1000 - 10 * MIN)], s)[0]['model'])   # 入场 早些时候 信号
 
     def test_one_to_one_and_open_trade_has_no_r(self):
         trs = [trade(entry_t=1000 + 5 * MIN), trade(entry_t=1000 + 20 * MIN)]
         out = pf.match(trs, [sig()])
-        self.assertEqual([x['model'] for x in out], ['M1', None])            # ближайшая по времени; вторая — «ручная»
+        self.assertEqual([x['model'] for x in out], ['M1', None])            # 时间最接近；第二个是“手动”
         o = pf.match([trade(closed=False)], [sig()])[0]
         self.assertEqual((o['model'], o['r']), ('M1', None))
 
@@ -93,17 +93,17 @@ class ClosuresTests(unittest.TestCase):
     def test_hash_dedupe_without_plain_data(self):
         t1 = dict(trade(), hid=pf.trade_hid('SECRET', trade()))
         fresh, seen = pf.new_closures([t1], None, 10 * HOUR)
-        self.assertEqual((fresh, len(seen)), ([], pf.SEEN_LEN))               # первый запуск: прошлое не рассылается
+        self.assertEqual((fresh, len(seen)), ([], pf.SEEN_LEN))               # 首次发射：过去的不发送
         t2 = dict(trade(sym='ETH', entry_t=9 * HOUR), hid=pf.trade_hid('SECRET', trade(sym='ETH', entry_t=9 * HOUR)))
         fresh, seen = pf.new_closures([t1, t2], seen, 10 * HOUR + 30 * MIN)
         self.assertEqual([x['sym'] for x in fresh], ['ETH'])
-        self.assertEqual(len(seen), pf.SEEN_LEN)                              # длина постоянна
+        self.assertEqual(len(seen), pf.SEEN_LEN)                              # 长度是恒定的
         fresh, seen = pf.new_closures([t1, t2], seen, 10 * HOUR + 45 * MIN)
-        self.assertEqual(fresh, [])                                           # повторно не приходит
+        self.assertEqual(fresh, [])                                           # 不会再来了
         blob = json.dumps(seen)
         for bad in ('ETH', 'DOGE', 'SECRET'):
             self.assertNotIn(bad, blob)
-        self.assertNotEqual(pf.trade_hid('A', trade()), pf.trade_hid('B', trade()))      # без ключа хеш не воспроизвести
+        self.assertNotEqual(pf.trade_hid('A', trade()), pf.trade_hid('B', trade()))      # 没有密钥，哈希值无法重现
 
     def test_old_closures_not_announced(self):
         old = dict(trade(entry_t=0), hid='h1')
@@ -113,7 +113,7 @@ class ClosuresTests(unittest.TestCase):
 
 
 class IntegrationClient(tba.FakeClient):
-    """Мок API: позиции + исполнения со всеми нужными полями."""
+    """模拟 API：持仓 + 执行以及所有必要字段。"""
     def __init__(self, fills, positions):
         super().__init__()
         self._fills, self._positions = fills, positions
@@ -157,31 +157,31 @@ class PrepareIntegrationTests(tx.Base):
         st, acct, client = self.world()
         self.assertTrue(set(client.paths) <= ba.ALLOWED_PATHS)
         self.assertEqual(len(acct['trades']), 2)
-        self.assertEqual(acct['closed_trades'], 2)                           # реальные закрытые сделки -> счётчик разгона
+        self.assertEqual(acct['closed_trades'], 2)                           # 真实关闭交易 -> 柜台 起步期
         self.assertEqual(acct['positions'][0]['sym'], 'SOL')
         self.assertEqual(ba.status_line(acct), 'account: ok')
 
     def test_close_notice_once_report_section_and_no_leaks(self):
         st, acct, _ = self.world()
-        st['public_signals']['pf_seen'] = [f'seed{i}' for i in range(pf.SEEN_LEN)]       # не первый запуск
+        st['public_signals']['pf_seen'] = [f'seed{i}' for i in range(pf.SEEN_LEN)]       # 不是第一次发射
         notes, rep, st, out = self.go_acct(st, acct)
         closes = [n for n in notes if n[0].startswith('PRIVATE:PFCLOSE:')]
-        self.assertEqual(len(closes), 1)                                      # ETH закрыта 4ч назад — вне окна 3ч
+        self.assertEqual(len(closes), 1)                                      # ETH 4 小时前休市 - 窗口外 3 小时
         self.assertIn('DOGE SHORT', closes[0][1])
-        self.assertIn(f'по сигналу {tx.SHORT1}', closes[0][1])
+        self.assertIn(f'信号 {tx.SHORT1}', closes[0][1])
         self.assertIn('+1.07R', closes[0][1]) if False else None
         report = [n[1] for n in notes if n[0].startswith('PUBLIC_DAILY')][0]
-        self.assertIn('💼 Портфель', report)
-        self.assertIn('SOL LONG вход 150', report)
-        self.assertIn('ручная', report)                                       # ETH без сигнала
+        self.assertIn('💼 持仓组合', report)
+        self.assertIn('SOL LONG 入场 150', report)
+        self.assertIn('手动', report)                                       # 以太坊没有 信号
         self.assertIn(tx.SHORT1, report)
-        # повторный запуск: тишина по закрытию
+        # 重新启动：关闭时静音
         acct2 = self.world()[1]
         notes2, rep2, st, out2 = self.go_acct(st, acct2)
         self.assertEqual([n for n in notes2 if n[0].startswith('PRIVATE:PFCLOSE:')], [])
-        # публичные файлы и логи без данных счёта
+        # 没有帐户数据的公共文件和日志
         blob = json.dumps(st) + json.dumps(rep) + out + out2
-        blob = blob.replace('BTC-USDT', '').replace('ETH-USDT', '').replace('SOL-USDT', '')      # majors_only.symbols — публичная настройка
+        blob = blob.replace('BTC-USDT', '').replace('ETH-USDT', '').replace('SOL-USDT', '')      # Majors_only.symbols - 公共设置
         for bad in ('1990', '4.77', '32.0', 'topsecret', '321.5', 'upnl', '"hid"', 'SOL-', 'ETH-', 'DOGE-', 'unrealized'):
             self.assertNotIn(bad, blob, bad)
         self.assertNotIn('PRIVATE:PFCLOSE', json.dumps(st['notified']))
@@ -197,7 +197,7 @@ class PrepareIntegrationTests(tx.Base):
                'pnl_today': None, 'closed_trades': None}
         notes, rep, st, out = self.go_acct(self.world()[0], bad)
         text = [n[1] for n in notes if n[0].startswith('PUBLIC_DAILY')][0]
-        self.assertNotIn('Портфель', text)
+        self.assertNotIn('投资组合', text)
         self.assertEqual([n for n in notes if n[0].startswith('PRIVATE:')], [])
 
     def test_sent_signal_keeps_side_entry_stop_for_matching(self):
@@ -212,9 +212,9 @@ class SectionTests(unittest.TestCase):
                        [sig()])
         text = pf.section([{'sym': 'SOL', 'side': 'LONG', 'entry': 150, 'qty': 2, 'notional': 300, 'upnl': -1.5}], trs,
                           trs[0]['exit_t'] + HOUR)
-        for part in ('Открыто (1)', 'SOL LONG вход 150', '−$1.50', 'Закрыто за 24ч (2)', 'сигнал M1', 'ручная', 'Реальные итоги по моделям'):
+        for part in ('未平仓 (1)', 'SOL LONG 入场 150', '−$1.50', '近 24 小时已平仓 (2)', '信号 M1', '手动', '各模型实盘结果'):
             self.assertIn(part, text)
-        self.assertIn('Открытых позиций нет', pf.section([], [], 0))
+        self.assertIn('未平仓: 无', pf.section([], [], 0))
 
 
 if __name__ == '__main__':

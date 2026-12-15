@@ -1,9 +1,9 @@
-"""Бэктест RS_LONG_VS_BTC_DOWN_1H на публичных 1h/4h свечах BingX USDT-перпов (только GET, ордеров нет).
+"""回测 RS_LONG_VS_BTC_DOWN_1H 公开 1 小时/4 小时 K线 BingX USDT perps（仅限获取，无订单）。
 
-Использует ту же функцию `rs_long_vs_btc.signal`, тот же бумажный журнал (paper_journal.register/advance: вход по открытию свечи
-ПОСЛЕ наблюдения сигнала, комиссии+проскальзывание журнала, выход по времени 24 бара) и учёт «частичная фиксация 50% на +1R +
-трейлинг остатка» (exit_sim.simulate_trail). Данные: `python3 rs_long_backtest.py fetch DIR` (кэш JSON), затем `... run DIR`.
-Варианты заданы заранее (VARIANTS), не подбирались по результату."""
+使用相同的函数`rs_long_vs_btc.signal`，相同的纸质期刊（paper_journal.register/advance： 入场 打开后 K线
+观察后 信号, 佣金+日记帐滑点, 出场 时间 24 小节）并考虑“+1R + 处部分固定 50%”
+尾随余数”（exit_sim.simulate_trail）。数据：“python3 rs_long_backtest.py fetch DIR”（JSON 缓存），然后“...run DIR”。
+这些选项是预先设置的（变体），而不是根据结果选择。"""
 import json
 import os
 import sys
@@ -99,8 +99,8 @@ def stats(rs_list):
 
 
 def run(dirname, days=60, min_volume=0.0, variants=None, trail=None, limits=None):
-    """limits = {'top_k_per_hour': N, 'max_open': M, 'max_per_day': D} — те же ограничения, что у живого paper-скана
-    (лучшие по обгону BTC; число открытых и новых за сутки). None — без ограничений."""
+    """limits = {'top_k_per_hour': N, 'max_open': M, 'max_per_day': D} — 与实时纸张扫描相同的限制
+    （超越 BTC 的最佳表现；每日开放数量和新增数量）。无 - 无限制。"""
     limits = limits or {}
     data, btc4 = load(dirname)
     btc = data['BTC'][1]

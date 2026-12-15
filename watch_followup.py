@@ -95,9 +95,9 @@ def evaluate(crash_by_symbol, marketdata, state, now_ms, disabled_models=frozens
             if key in state.get('notified', {}): continue
             alerts.append((key, '\n'.join([
                 f'🧪 BingX WATCH follow-up: {symbol}USDT {arm}',
-                f'Падение: порог {event["threshold_pct"]}% ; 1H close {c}',
-                f'Объём {ratio:.2f}× ; BTC 4H EMA20 фильтр: {"выше" if btc_above_ema else "ниже"}',
-                'ЭКСПЕРИМЕНТАЛЬНЫЙ ФИЛЬТР, НЕ торговый сигнал.',
-                'Феникс 2.0 / SHORT правила и доходность НЕ валидированы.',
-                'РЕАЛЬНЫЕ ОРДЕРА ЗАПРЕЩЕНЫ.'])))
+                f'跌倒：阈值 {event["threshold_pct"]}% ; 1H close {c}',
+                f'体积 {ratio:.2f}× ; BTC 4H EMA20 过滤: {"更高" if btc_above_ema else "下面"}',
+                '实验性的过滤, 不 交易信号.',
+                'Phoenix 2.0 / SHORT 规则和盈利能力未经验证。',
+                '禁止真实订单。'])))
     return rows, alerts, candidates

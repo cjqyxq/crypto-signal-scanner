@@ -1,7 +1,7 @@
-"""Режимы выхода для live/paper-сигналов: plain (исходный TP/SL/время), partial_be (50% на +1R, стоп в БУ), pyramiding (до 2 добавлений).
-Симуляция по закрытым свечам журнала paper_journal: порядок внутри бара консервативный — сначала стоп, затем тейк, затем триггеры
-(перенос стопа/добавление вступает в силу со СЛЕДУЮЩЕГО бара). Комиссии/проскальзывание те же, что в журнале (FEE, SLIP).
-Единица результата — R от начального риска (1R = начальный риск $). Тейк остаётся оригинальным для всех частей."""
+"""模式 出场 对于现场/纸质-信号：普通（原始 TP/SL/时间），partial_be（50% at +1R，止损在 保本），金字塔（最多添加 2 个）。
+模拟关闭 K线 paper_journal magazine：酒吧内的顺序比较保守——第一 止损，那么 止盈，然后触发
+（转移 止损/添加从NEXT栏开始生效）。佣金/滑点与杂志中的相同（费用、滑点）。
+结果的单位是初始风险R（1R=初始风险$）。 止盈 所有部件均保持原装。"""
 from paper_journal import FEE, SLIP, STEPS
 
 PBE = {'fraction': 0.5, 'trigger_r': 1.0}
@@ -18,7 +18,7 @@ def _net(side, ent, out):
 
 
 def be_price(ent, side):
-    """Безубыток: вход + комиссии обеих сторон (2 × FEE от цены входа)."""
+    """收支平衡： 入场 +双方佣金（价格的2×FEE 入场)."""
     return ent * (1 + side * 2 * FEE)
 
 
@@ -31,8 +31,8 @@ def _bars(bars, entry_ms, exit_ms, step):
 
 
 def adds_plan(initial_risk_pct, stage, cfg):
-    """Доли начального риска для добавлений с учётом лимита суммарного риска: [f1, f2] (0 = пропуск).
-    Инвариант: initial*(1+f1+f2) <= max_total_risk_pct[stage]. fit_to_cap: уменьшать добавление до остатка, иначе пропускать."""
+    """考虑到总风险限额的添加的初始风险份额：[f1, f2]（0 = 跳过）。
+    不变式：初始*(1+f1+f2) <= max_total_risk_pct[阶段]。 fit_to_cap：减少余数的加法，否则跳过。"""
     cfg = dict(PYR, **(cfg or {}))
     cap = float((cfg['max_total_risk_pct'] or {}).get(stage, 2.5))
     allowed = max(cap / float(initial_risk_pct) - 1.0, 0.0) if initial_risk_pct else 0.0
@@ -48,7 +48,7 @@ def adds_plan(initial_risk_pct, stage, cfg):
 
 
 def simulate(t, bars, mode, pbe=None, pyr=None, risk_pct=None, stage='full'):
-    """R результата сделки журнала `t` в режиме mode ('plain' | 'partial_be' | 'pyramiding'); None, если данных не хватает."""
+    """R 以模式 mode ('plain' | 'partial_be' | 'pyramiding') 记录事务结果 `t`；如果没有足够的数据，则不会。"""
     if t.get('status') != 'closed' or not isinstance(t.get('net_r'), (int, float)):
         return None
     if mode == 'plain':
@@ -61,17 +61,17 @@ def simulate(t, bars, mode, pbe=None, pyr=None, risk_pct=None, stage='full'):
     step = STEPS[t['frame']]
     seq = _bars(bars, t['entry_ms'], t['exit_ms'], step)
     if not seq or seq[0]['t'] != t['entry_ms'] or seq[-1]['t'] != t['exit_ms'] - step:
-        return None                                                   # свечей нет — оставляем plain
-    unit = 1.0 / risk                                                 # qty, при котором стоп = −1R
+        return None                                                   # K线 不——简单明了
+    unit = 1.0 / risk                                                 # 数量，其中 止损 = −1R
     pbe = dict(PBE, **(pbe or {}))
     pyr = dict(PYR, **(pyr or {}))
     trig1, trig2 = level(ent, stop0, side, float(pbe['trigger_r'])), level(ent, stop0, side, 2.0)
     stop = stop0
-    parts = [(unit, ent)]                                             # (qty, entry) открытые части
+    parts = [(unit, ent)]                                             # （数量，条目）开放零件
     banked = 0.0
-    state = 0                                                         # число сработавших триггеров
+    state = 0                                                         # 触发的触发器数量
     f1, f2 = adds_plan(risk_pct, stage, pyr) if (mode == 'pyramiding' and risk_pct) else (0.0, 0.0)
-    pending = None                                                    # триггер сработал на этом баре — действует со следующего
+    pending = None                                                    # 在此栏上触发的触发器 - 从下一个开始生效
     last = len(seq) - 1
     for i, b in enumerate(seq):
         if pending:
@@ -88,7 +88,7 @@ def simulate(t, bars, mode, pbe=None, pyr=None, risk_pct=None, stage='full'):
                 raw = b['c']
             out = _out(raw, side)
             if mode == 'partial_be' and state == 0 and hit_take and not hit_stop:
-                # тейк достигнут — значит +1R тоже пройден: половина закрывается по триггеру
+                # 止盈达到 - 这意味着+1R也被传递：一半被触发器关闭
                 f = float(pbe['fraction'])
                 banked += f * unit * _net(side, ent, _out(trig1, side))
                 parts = [(unit * (1 - f), ent)]
@@ -112,7 +112,7 @@ def simulate(t, bars, mode, pbe=None, pyr=None, risk_pct=None, stage='full'):
                     p1 = trig1 * (1 + side * SLIP)
                     be = be_price(ent, side)
                     per = side * (p1 - be) + FEE * (p1 + be)
-                    qa = f1 / per if per > 0 else 0.0   # риск добавления f1×(начальный риск $), стоп = БУ
+                    qa = f1 / per if per > 0 else 0.0   # 添加f1×(初始风险$)的风险， 止损 = 保本
                     parts = parts + [(qa, p1)]
 
                     def mv1(be=be):
@@ -147,7 +147,7 @@ TRAIL = {'atr_mult': 2.0, 'atr_period': 14, 'max_runner_bars': {'15m': 192, '1h'
 
 
 def atr_series(bars, period=14):
-    """ATR по Уайлдеру для каждого бара (None, пока данных меньше period)."""
+    """ATR 根据每个柱的 Wilder（无，只要数据小于周期）。"""
     out, prev, atr, trs = [], None, None, []
     for b in bars:
         tr = b['h'] - b['l'] if prev is None else max(b['h'] - b['l'], abs(b['h'] - prev), abs(b['l'] - prev))
@@ -163,16 +163,16 @@ def atr_series(bars, period=14):
 
 
 def trail_stop(best, atr, side, mult, floor):
-    """Трейлинг-стоп: лучшая цена ∓ mult×ATR, но не хуже floor (БУ/текущего стопа)."""
+    """尾随-止损：最好的价格∓ mult×ATR，但不比地板差（保本/当前 止损)."""
     lvl = best - side * mult * atr
     return max(lvl, floor) if side == 1 else min(lvl, floor)
 
 
 def simulate_trail(t, bars, pbe=None, trail=None):
-    """Частичная фиксация + трейлинг остатка: (R, done, exit_ms, runner) или None; runner=True, если был +1R.
-    До +1R — как журнал (стоп/тейк/выход по времени = результат plain). После частичной фиксации остаток НЕ закрывается
-    по времени: стоп в БУ, затем тянется за лучшей ценой на atr_mult×ATR (вступает со следующего бара), тейк — только при
-    keep_take. done=False — раннер ещё открыт на последней доступной свече (R посчитан по её закрытию)."""
+    """部分提交 + 剩余尾随：(R、done、exit_ms、runner) 或 None；如果是 +1R，则 runner=True。
+    高达 +1R - 就像一本杂志（止损/止盈/出场 按时间=结果简单）。部分固定后，其余部分未闭合
+    按时间： 止损在 保本，然后在 atr_mult×ATR 处达到最佳价格（从下一个柱进入）， 止盈 - 仅当
+    keep_take。 done=False — 跑步者在最后一个可用的时候仍然开放 K线 （R 通过其闭包计算）。"""
     if t.get('status') != 'closed' or not isinstance(t.get('net_r'), (int, float)):
         return None
     side = 1 if t['side'] == 'LONG' else -1
@@ -195,12 +195,12 @@ def simulate_trail(t, bars, pbe=None, trail=None):
     for i in range(i0, i_end + 1):
         b = allb[i]
         if (b['l'] <= stop0) if side == 1 else (b['h'] >= stop0):
-            break                                                     # стоп раньше/вместе с триггером — консервативно
+            break                                                     # 止损 在触发之前/与触发一起 - 保守
         if (b['h'] >= trig) if side == 1 else (b['l'] <= trig):
             i_trig = i
             break
     if i_trig is None:
-        return float(t['net_r']), True, int(t['exit_ms']), False      # +1R не было — исход журнала
+        return float(t['net_r']), True, int(t['exit_ms']), False      # +1R 不是 - 期刊结果
     banked = frac * unit * _net(side, ent, _out(trig, side))
     q = (1 - frac) * unit
     atrs = atr_series(allb, int(tr['atr_period']))

@@ -1,5 +1,5 @@
-"""ROLLING_VWAP_REV_SHORT_15M: вес низкого приоритета 1.0 → 0.5 (12.12.2026). Риск 0.5% во всех путях, включая
-исключение «B-шорт в TRANSITION»; в Telegram — «вес 0.5% риска». Остальные низкоприоритетные модели остаются 1%."""
+"""ROLLING_VWAP_REV_SHORT_15M：低权重 优先 1.0 → 0.5（2026 年 12 月 12 日）。所有方面的风险均为 0.5%，包括
+例外“B-空单(SHORT) 在 TRANSITION 中”；在 Telegram 中为“0.5% 风险权重”。其余低优先级模型仍为 1%。"""
 import unittest
 from unittest import mock
 
@@ -31,10 +31,10 @@ class HalfRiskTests(unittest.TestCase):
         sig = [n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]
         self.assertEqual(len(sig), 1)
         t = sig[0][1]
-        self.assertIn('вес 0.5% риска', t)
-        self.assertNotIn('вес 1% риска', t)
+        self.assertIn('权重 0.5% 风险', t)
+        self.assertNotIn('权重 1% 风险', t)
         if b_tag:
-            self.assertIn('риск 0.5%', t)
+            self.assertIn('风险 0.5%', t)
         r = sent_risk(st)
         self.assertEqual(len(r), 1)
         self.assertLessEqual(r[0], 0.5 + 1e-3)

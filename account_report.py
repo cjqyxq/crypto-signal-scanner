@@ -1,7 +1,7 @@
-"""Сводка по счёту BingX (READ-ONLY) одним сообщением в Telegram. Запуск: workflow_dispatch с входом account_report=true.
+"""一条 Telegram 消息中的 BingX 帐户摘要（只读）。运行：workflow_dispatch with 入场 account_report=true.
 
-Приватность (репозиторий и логи публичные): данные счёта живут только в памяти процесса и уходят только в Telegram.
-В лог печатается лишь строка «account_report: sent» либо «account_report: error (<безопасный код>)». Файлы/state не пишутся."""
+隐私（存储库和日志是公开的）：帐户数据仅存在于进程内存中，并且仅发送到 Telegram。
+日志中仅打印行“account_report：已发送”或“account_report：错误（<安全代码>）”。文件/状态未写入。"""
 import json
 import os
 import sys
@@ -42,7 +42,7 @@ def msk(ms):
 
 
 def balance_info(data):
-    """(equity, available) из ответа /user/balance."""
+    """（权益，可用）来自答案 /user/balance。"""
     d = data.get('balance') if isinstance(data, dict) and 'balance' in data else data
     if isinstance(d, list):
         d = next((x for x in d if str(x.get('asset', 'USDT')).upper() == 'USDT'), d[0] if d else None)
@@ -61,7 +61,7 @@ def balance_info(data):
 
 
 def positions_info(data):
-    """[{'sym','side','qty','entry','mark','upnl','lev','liq'}] открытых позиций."""
+    """[{'sym','side','qty','entry','mark','upnl','lev','liq'}] 未平仓头寸。"""
     rows = data if isinstance(data, list) else ((data or {}).get('positions') or []) if isinstance(data, dict) else []
     out = []
     for p in rows:
@@ -80,67 +80,67 @@ def positions_info(data):
 
 
 def build_text(bal, positions, trades, now_ms, days=7, parts=None, max_rows=12):
-    """Текст отчёта. trades — уже сопоставленные с сигналами закрытые сделки (portfolio.match)."""
-    lines = ['💼 Счёт BingX (read-only)', f"Снято {msk(now_ms)} МСК"]
+    """报告文本。trades — 已与信号匹配的平仓交易（portfolio.match）。"""
+    lines = ['💼 BingX 账户（只读）', f"快照时间 {msk(now_ms)} (莫斯科时间)"]
     eq, av = bal if bal else (None, None)
     if eq is not None or av is not None:
-        s = f"USDT-M фьючерсы: эквити {fmt_usd(eq, False)}"
+        s = f"USDT-M 合约：权益 {fmt_usd(eq, False)}"
         if av is not None:
-            s += f" · доступно {fmt_usd(av, False)}"
+            s += f" · 可用 {fmt_usd(av, False)}"
         lines.append(s)
     else:
-        lines.append('Баланс: недоступен')
+        lines.append('余额：不可用')
     upnl = [p['upnl'] for p in (positions or []) if p.get('upnl') is not None]
     if upnl:
-        lines.append(f"Нереализованный PnL: {fmt_usd(sum(upnl))}")
+        lines.append(f"未实现盈亏：{fmt_usd(sum(upnl))}")
     lines.append('')
     if positions:
-        lines.append(f"📂 Открытые позиции ({len(positions)}):")
+        lines.append(f"📂 未平仓持仓（{len(positions)}）：")
         for p in positions[:max_rows]:
-            s = f"• {p['sym']} {p['side']} · {p['qty']:g} монет · вход {fmt_px(p['entry'])}"
+            s = f"• {p['sym']} {p['side']} · {p['qty']:g} 枚 · 入场 {fmt_px(p['entry'])}"
             if p.get('mark'):
-                s += f" · маркировка {fmt_px(p['mark'])}"
+                s += f" · 标记价 {fmt_px(p['mark'])}"
             if p.get('upnl') is not None:
                 s += f" · uPnL {fmt_usd(p['upnl'])}"
             if p.get('lev'):
                 s += f" · {p['lev']:g}×"
             if p.get('liq'):
-                s += f" · ликвидация ≈ {fmt_px(p['liq'])}"
+                s += f" · 强平价 ≈ {fmt_px(p['liq'])}"
             lines.append(s)
         if len(positions) > max_rows:
-            lines.append(f"… ещё {len(positions) - max_rows}")
+            lines.append(f"… 另有 {len(positions) - max_rows} 个")
     elif positions is not None:
-        lines.append('📂 Открытых позиций нет')
+        lines.append('📂 暂无未平仓持仓')
     else:
-        lines.append('📂 Позиции: недоступны')
+        lines.append('📂 持仓：不可用')
     lines.append('')
     lo = now_ms - days * DAY_MS
     closed = sorted((t for t in (trades or []) if t.get('closed') and (t.get('exit_t') or 0) >= lo),
                     key=lambda t: t['exit_t'])
     if closed:
-        lines.append(f"🧾 Закрытые сделки за {days} дн. ({len(closed)}):")
+        lines.append(f"🧾 近 {days} 天已平仓交易（{len(closed)}）：")
         for t in closed[-max_rows:]:
-            src = f"сигнал {t['model']}" if t.get('model') else 'ручная'
+            src = f"信号 {t['model']}" if t.get('model') else '手动'
             r = f" ({t['r']:+.2f}R)" if t.get('r') is not None else ''
-            lines.append(f"• {t['sym']} {t['side']} · {msk(t['exit_t'])} МСК · {t['qty']:g} монет · "
+            lines.append(f"• {t['sym']} {t['side']} · {msk(t['exit_t'])} 莫斯科时间 · {t['qty']:g} 枚 · "
                          f"{fmt_px(t['entry'])} → {fmt_px(t['exit']) if t.get('exit') else '—'} · {fmt_usd(t['pnl'])}{r} · {src}")
         if len(closed) > max_rows:
-            lines.append(f"… показаны последние {max_rows} из {len(closed)}")
+            lines.append(f"… 仅显示最近 {max_rows} 条（共 {len(closed)} 条）")
         wins = sum(1 for t in closed if t['pnl'] > 0)
-        lines.append(f"Итог за {days} дн.: {fmt_usd(sum(t['pnl'] for t in closed))} · прибыльных {wins} из {len(closed)}")
+        lines.append(f"近 {days} 天合计：{fmt_usd(sum(t['pnl'] for t in closed))} · 盈利 {wins} / {len(closed)}")
     elif trades is not None:
-        lines.append(f"🧾 Закрытых сделок за {days} дн. нет")
+        lines.append(f"🧾 近 {days} 天无已平仓交易")
     else:
-        lines.append('🧾 История сделок: недоступна')
+        lines.append('🧾 交易历史：不可用')
     bad = {k: v for k, v in (parts or {}).items() if v != 'ok'}
     if bad:
-        lines.append('⚠️ Не получено: ' + ', '.join(f'{k} ({v})' for k, v in sorted(bad.items())))
-    lines.append('Бот ордера не ставит (только чтение).')
+        lines.append('⚠️ 未获取：' + ', '.join(f'{k} ({v})' for k, v in sorted(bad.items())))
+    lines.append('机器人不下单（仅读取）。')
     return '\n'.join(lines)
 
 
 def load_sent():
-    """Отправленные сигналы из state.json (только для сопоставления; наружу не выводятся)."""
+    """已发送 信号 来自state.json（仅用于比较；不向外部输出）。"""
     try:
         st = json.loads((ROOT / 'state.json').read_text(encoding='utf-8'))
         return (st.get('public_signals') or {}).get('sent') or {}

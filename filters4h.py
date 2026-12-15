@@ -1,6 +1,6 @@
-"""4H-фильтры тренда как АННОТАЦИИ сигналов (никогда не блокируют): EMA50/EMA200, RSI14, Supertrend(10,3).
-Используются уже загруженные 4H-свечи BingX (market[(символ,'4h')], 500 баров) — дополнительных запросов нет.
-Берутся только свечи, закрытые к моменту входа сигнала. Значения флагов: 'PASS' / 'FAIL' / 'NA'."""
+"""4H-过滤 趋势作为注释 信号 （永不封锁）：EMA50/EMA200、RSI14、超级趋势(10.3)。
+使用已加载的 4H-K线 BingX（市场[(symbol,'4h')], 500 条) - 没有额外的请求。
+他们只采取 K线, 截止时间 入场 信号。标志值：“通过”/“失败”/“不适用”。"""
 from math import isfinite
 
 H4 = 14_400_000
@@ -16,7 +16,7 @@ def ema(vals, n):
 
 
 def rsi(closes, n=14):
-    """RSI по Уайлдеру; None, если баров мало."""
+    """怀尔德 RSI；如果酒吧很少，则不会。"""
     if len(closes) < n + 1:
         return None
     gains = [max(closes[i] - closes[i - 1], 0) for i in range(1, len(closes))]
@@ -30,7 +30,7 @@ def rsi(closes, n=14):
 
 
 def supertrend_dir(bars, period=10, mult=3.0):
-    """+1 (восходящий) / -1 (нисходящий) на последней свече; None, если баров мало."""
+    """最后一个+1（升序）/-1（降序） K线;如果酒吧很少，则不会。"""
     if len(bars) < period + 5:
         return None
     trs, atr = [], None
@@ -64,8 +64,8 @@ def _pass(ok):
 
 
 def annotate(row, market, cfg=None):
-    """{'f_ema50','f_ema200','f_rsi','rsi4h','f_st'} либо {} (нет 4H-данных). LONG хочет цену выше EMA и Supertrend вверх,
-    SHORT — ниже/вниз; RSI: LONG с RSI > 75 и SHORT с RSI < 25 помечаются FAIL."""
+    """{'f_ema50','f_ema200','f_rsi','rsi4h','f_st'} 或 {} （无 4H 数据）。多头希望价格高于 EMA 和超级趋势上涨，
+    短 - 下方/下方； RSI： RSI > 75 的多头和 RSI < 25 的空头被标记为“失败”。"""
     cfg = cfg or {}
     bars = market.get((row['symbol'], '4h'))
     if not bars:
@@ -98,7 +98,7 @@ MARK = {'PASS': '✅', 'FAIL': '❌', 'NA': '—'}
 
 
 def line(fl):
-    """Компактная строка для Telegram: «4H: EMA50 ✅ EMA200 ❌ RSI 58 ✅ ST ✅»; '' если данных нет."""
+    """Telegram 的紧凑线：“4H: EMA50 ✅ EMA200 ❌ RSI 58 ✅ ST ✅”； '' 如果没有数据。"""
     if not fl or not any(k in fl for k in ('f_ema50', 'f_ema200', 'f_rsi', 'f_st')):
         return ''
     rsi_mark = '⚠️' if fl.get('f_rsi') == 'FAIL' else MARK.get(fl.get('f_rsi'), '—')

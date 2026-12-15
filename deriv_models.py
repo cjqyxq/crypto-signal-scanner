@@ -1,4 +1,4 @@
-"""Paper-only модели на публичных OI/funding данных BingX: OI_PRICE_EXPANSION_REAL_OI_{SHORT,LONG}_1H и BREAKOUT_OI_VOL_4H."""
+"""公共 OI/融资数据 BingX 的纯纸质模型：OI_PRICE_EXPANSION_REAL_OI_{SHORT,LONG}_1H 和 BREAKOUT_OI_VOL_4H。"""
 from math import isfinite
 
 from deriv_data import HOUR, oi_at
@@ -29,9 +29,9 @@ def _ema(vals, n):
 
 
 def real_oi(symbol, market, series, make, cfg):
-    """(кандидаты, статусы). OI берётся из собственного ряда снимков (state.oi_series), а не из прокси по объёму.
-    SHORT: свеча вниз >= 0.5% + рост OI >= oi_min_change_pct + объём >= 1.4x (как live-прокси, но с плотным рядом OI).
-    LONG: зеркало — новый максимум за 24 бара + рост OI + свеча вверх >= 0.5% + объём >= 1.4x + аптренд 1h (EMA20 > EMA50, close > EMA50)."""
+    """（候选人、状态）。 OI 取自其自己的图像系列 (state.oi_series)，而不是取自卷代理。
+    SHORT: K线 下降 >= 0.5% + OI 增长 >= oi_min_change_pct + 交易量 >= 1.4x（类似于实时代理，但具有密集的 OI 范围）。
+    长：镜像 - 24 根柱线新高 + OI 增长 + K线 上涨 >= 0.5% + 成交量 >= 1.4x + 1 小时上升趋势（EMA20 > EMA50，收盘价 > EMA50）。"""
     status = {REAL_SHORT: 'DATA_MISSING', REAL_LONG: 'DATA_MISSING'}
     h = market.get((symbol, '1h'))
     rows = (series or {}).get(symbol) or []
@@ -70,8 +70,8 @@ def real_oi(symbol, market, series, make, cfg):
 
 
 def breakout_oi(symbol, market, series, cfg):
-    """Пробой 20-барного канала Дончиана на 4H + объём >= 1.5x + рост OI >= min за 1–3 4H-бара. Обе стороны.
-    Стоп: дальше из (противоположный край пробойной свечи, 1.5 ATR), >= 2% иначе пропуск; RR 2; выход по времени — 12 баров."""
+    """20 柱 Donchian 通道在 4 小时的突破 + 成交量 >= 1.5 倍 + OI 增长 >= 1-3 4 小时柱的最小值。双方。
+    止损：距离（冲头的相对边缘）更远 K线, 1.5 ATR), >= 2% 否则跳过; RR 2； 出场 按时间 - 12 小节。"""
     status = {BREAKOUT: 'DATA_MISSING'}
     f = market.get((symbol, '4h'))
     n = int(cfg.get('breakout_donchian', 20))

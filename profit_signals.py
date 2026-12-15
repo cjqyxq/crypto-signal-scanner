@@ -8,19 +8,19 @@ from active_paper_scoreboard import EPOCH_MS
 
 
 def paper_signal_text(row, portfolio_selected):
-    title = ('🧪 PAPER · отобран в портфель' if portfolio_selected
-             else '🧪 PAPER · исследовательский кандидат')
+    title = ('🧪 论文 · 入选作品集' if portfolio_selected
+             else '🧪 论文 · 研究候选人')
     if row.get('target_policy') == FULL_STOP_POLICY:
-        target = 'Плановый тейк 2:1 к полному убытку по стопу с расходами и резервом funding.'
+        target = '计划中 止盈 2:1 至全损 止损 并有费用和资金储备。'
     elif row.get('reward_to_stop_ratio') == 1:
-        target = 'Плановый тейк 1:1 к модельному стопу с комиссией и проскальзыванием.'
+        target = '计划中 止盈 1:1 建模 止损 与佣金和滑点。'
     elif row.get('target_policy') == TARGET_POLICY:
-        target = f"Плановая цель {row.get('target_net_r', 2):g}R от расстояния входа до стопа."
+        target = f"计划目标 {row.get('target_net_r', 2):g}R 从远处看 入场 最多 止损."
     else:
-        target = 'Фиксированная цель от цены сигнала.'
+        target = '固定价格目标 信号.'
     return '\n'.join([title, f"{row['symbol']} {row['side']} · {row['frame']}", row['strategy'],
-        f"Цена сигнала {row['reference_close']:.8g} · стоп {row['stop']:.8g} · ориентир тейка {row['take']:.8g}",
-        target, 'Модельный вход ожидается на будущей свече.'])
+        f"价格 信号 {row['reference_close']:.8g} · 止损 {row['stop']:.8g} · 地标 止盈 {row['take']:.8g}",
+        target, '型号 入场 预计未来 K线.'])
 
 
 def positive_models(root, paper, lab, selection):
@@ -85,10 +85,10 @@ def prepare(root,paper,lab,fresh_ids,selection,state,council_paper,market,now,to
         if (top_report or {}).get(setup['strategy'],{}).get('total_r_20bp',0)<=0:continue
         key='PROFIT_TOP:'+setup['id']
         if key not in state['notified']:
-            notifications.append((key,'\n'.join(['🧪 Не реальная торговля',
+            notifications.append((key,'\n'.join(['🧪 非真实交易',
                 f"{setup['symbol']} {setup['side']} · {setup['strategy']}",
-                f"Цена сигнала {setup['signal_close']}; стоп {setup['stop']}",
-                'Исследовательский сигнал. Учитывается в бумажном журнале.'])))
+                f"价格 信号 {setup['signal_close']}; 止损 {setup['stop']}",
+                '研究 信号。记录在纸质日记中。'])))
     for r in chosen.values():
         if r['status']!='pending' or now>=r.get('earliest_entry_ms',0):continue
         for target in (1.,1.5,2.,3.):
@@ -108,17 +108,17 @@ def prepare(root,paper,lab,fresh_ids,selection,state,council_paper,market,now,to
         if (r['strategy'] == 'OI_PRICE_EXPANSION_PROXY_SHORT_1H'
                 and r['strategy'] in allowed and r['side'].upper() == 'SHORT'
                 and raw.get(r['id'], {}).get('primary_regime_eligible')):
-            text = ('Кандидат для ручного входа · OI Expansion SHORT\n' + text
-                    + '\nПлечо 5×. Маржа до 10%, плановый риск со стопом до 2% депозита.'
-                    + '\nПеред входом проверь весь фьючерсный аккаунт с 00:00 МСК. '
-                    'Два входа за день. Третий только после двух полностью закрытых сделок, '
-                    'каждая в плюсе после расходов. Лимит проверяется вручную.')
+            text = ('手册候选人入场 · OI Expansion SHORT\n' + text
+                    + '\n杠杆5倍。 保证金 高达 10%，计划风险 止损 高达 2% 本金.'
+                    + '\n之前 入场 从莫斯科时间00:00开始查看整个期货账户。 '
+                    '两个 入场 每天。第三次是在两次完全关闭的交易之后， '
+                    '扣除费用后，每家公司都实现盈利。该限制是手动检查的。')
         if r['strategy']=='ROLLING_LAB_VWAP_BALANCED_SHORT_15M':
             continue
         if key not in state['notified']: notifications.append((key,text))
         if r.get('entry_guard') and notifications and notifications[-1][0]==key:
             guard=r['entry_guard'];drift=guard['initial_risk']*guard['max_abs_drift_r']
-            text+='\n'+f"Допуск цены входа: {r['reference_close']-drift:.8g}–{r['reference_close']+drift:.8g}. Вне диапазона вход отменяется."
+            text+='\n'+f"价格容忍度 入场: {r['reference_close']-drift:.8g}–{r['reference_close']+drift:.8g}。超出范围 入场 被取消。"
             notifications[-1]=(key,text)
     scores=summary(journal)
     risk_comparison={name:{str(risk):dict(summed_independent_return_pct=round(s['net_r']*risk,5),

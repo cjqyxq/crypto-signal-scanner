@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       account_report:
-        description: 'true = только сводка по счёту BingX (read-only) в Telegram, без сканирования'
+        description: 'true = 仅向 Telegram 发送 BingX 账户摘要 (只读)，不执行扫描'
         type: boolean
         default: false
 #  schedule:
 #    - cron: '7,22,37,52 * * * *'      
-  # Встроенное расписание GitHub отключено: запуск каждые 15 минут
-  # (7,22,37,52 UTC) делает внешний cron-job.org через workflow_dispatch.
+  # GitHub 内置调度已关闭：每 15 分钟一次（7,22,37,52 UTC）
+  # 由外部 cron-job.org 通过 workflow_dispatch 触发。
 
-# contents: write нужен, чтобы сохранять состояние сканера в ветку "state".
+# contents: write 用于把扫描器状态保存到 "state" 分支。
 permissions:
   contents: write
 
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 20  # было 12: скан ~11–13 мин (загрузка свечей с пейсингом 1.05 с/запрос ~10 мин + ретраи BingX + rs_long раз в час); при 12 мин запуски обрывались
+    timeout-minutes: 20  # 原为 12：扫描约 11–13 分钟（K线下载按 1.05 秒/请求节流约 10 分钟 + BingX 重试 + 每小时一次 rs_long）；12 分钟限额下运行会被中断
     steps:
       - uses: actions/checkout@v4
 
@@ -46,9 +46,9 @@ jobs:
         run: |
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
             git fetch --depth=1 origin state
-            # Восстанавливаем ТОЛЬКО файлы состояния (json/txt в корне и stats/).
-            # Код, settings.json, workflow и docs всегда берутся из main: раньше восстановление всего дерева state
-            # возвращало из ветки state старые версии кода/настроек и затирало изменения main.
+            # 只恢复状态文件（根目录的 json/txt 以及 stats/）。
+            # 代码、settings.json、workflow 和 docs 始终从 main 取：以前把整个 state 树恢复
+            # 会把 state 分支上的旧版代码和设置拉回来，覆盖 main 的更改。
             STATE_RESTORE=$(git ls-tree -r --name-only FETCH_HEAD | grep -E '^[^/]+\.(json|txt)$|^stats/' | grep -v -E '^(requirements\.txt|cmc_rank_snapshot\.json|settings\.json)$' || true)
             if [ -n "$STATE_RESTORE" ]; then
               printf '%s\n' "$STATE_RESTORE" | while IFS= read -r f; do git checkout FETCH_HEAD -- "$f"; done
@@ -85,8 +85,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -q --orphan state-new
-          # -f: без него git rm отказывается очищать индекс, если файлы из восстановленной ветки state
-          # отличаются от рабочего дерева, и в state попадали код/settings.json/workflow.
+          # -f：没有它，如果从 state 分支恢复的文件与工作树不同，git rm 就会拒绝清空索引，
+          # 导致代码/settings.json/workflow 混入 state。
           git rm -r -q -f --cached .
           STATE_FILES=$(ls *.json *.txt 2>/dev/null | grep -v -E '^(requirements|cmc_rank_snapshot|settings)' || true)
           git add -f $STATE_FILES

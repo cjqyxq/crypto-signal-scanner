@@ -13,16 +13,16 @@ class PaperNoticeTests(unittest.TestCase):
         self.assertTrue(k.startswith('PAPER_BATCH:'))
         self.assertIn('\n• CVX ↓ 1h:',msg)
         self.assertNotIn('\\\\n',msg)
-        self.assertIn('Реальные ордера выключены',msg)
-        self.assertIn('PAPER-кандидатов',msg)
-        self.assertIn('будущей свече',msg)
+        self.assertIn('真实下单功能已禁用',msg)
+        self.assertIn('模拟盘候选',msg)
+        self.assertIn('下一根K线',msg)
 
     def test_one_message_and_bounded_length(self):
         alerts=[example('ALT'+str(i),time=1800000000000+i) for i in range(20)]
         a=prepare(alerts)
-        self.assertIn('20 новых',a[1])
+        self.assertIn('20 个新的模拟盘候选',a[1])
         self.assertEqual(a[1].count('\n•'),8)
-        self.assertIn('Ещё 12',a[1])
+        self.assertIn('另有 12 个',a[1])
         self.assertEqual(a,prepare(alerts))
 
     def test_empty_is_silent(self):

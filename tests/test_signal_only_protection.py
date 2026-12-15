@@ -1,5 +1,5 @@
-"""Защита дня и понижения этапа по просадке считают только сделки по отправленным сигналам сканера (13.12.2026).
-Ручные сделки пользователя защиту не включают."""
+"""风控保护 天并降低阶段 回撤 仅考虑已发送的交易 信号 扫描仪（2026 年 12 月 13 日）。
+用户手动交易 风控保护 不包括在内。"""
 import unittest
 from unittest import mock
 
@@ -63,10 +63,10 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(self.m([trade(side='LONG')]), [])
 
     def test_outside_window_ignored(self):
-        # 1h: окно = (2 + 1) × 1ч = 3ч после отправки сигнала
+        # 1h：发送后窗口=(2+1)×1h=3h 信号
         self.assertEqual(len(self.m([trade(entry_t=SIG_TS + 3 * H - 60_000)])), 1)
         self.assertEqual(self.m([trade(entry_t=SIG_TS + 3 * H + 60_000)]), [])
-        self.assertEqual(self.m([trade(entry_t=SIG_TS - 6 * 60_000)]), [])          # раньше сигнала более чем на 5 мин
+        self.assertEqual(self.m([trade(entry_t=SIG_TS - 6 * 60_000)]), [])          # 早些时候 信号 超过5分钟
         self.assertEqual(len(self.m([trade(entry_t=SIG_TS - 4 * 60_000)])), 1)
 
     def test_one_trade_per_signal(self):
@@ -93,11 +93,11 @@ class ProtectionTests(unittest.TestCase):
         self.assertFalse(rep['halted'])
 
     def test_signal_loss_triggers_reduce(self):
-        # база = equity − pnl_today = 120; убыток по сигналу −3 → −2.5% ≤ −2% → ×0.5
+        # 基数 = 权益 − pnl_today = 120；损失于 信号 −3 → −2.5% ≤ −2% → ×0.5
         notes, rep, st = self.run_day([trade(pnl=-3.0), trade(sym='PEPE', pnl=-17.0)])
         self.assertEqual(len(signals(notes)), 1)
-        self.assertIn('Защита: риск ×0.5', signals(notes)[0][1])
-        self.assertTrue(any('сигналам сканера' in n[1] for n in prot_notes(notes)))
+        self.assertIn('风控保护: 风险 ×0.5', signals(notes)[0][1])
+        self.assertTrue(any('扫描器' in n[1] for n in prot_notes(notes)))
 
     def test_signal_loss_triggers_stop(self):
         notes, rep, st = self.run_day([trade(pnl=-6.0)])           # −6/120 = −5% ≤ −4%
@@ -116,7 +116,7 @@ class ProtectionTests(unittest.TestCase):
         self.assertEqual(prot_notes(notes), [])
 
     def test_active_protection_lifted_when_signal_pnl_above_threshold(self):
-        # защита уже объявлена сегодня; на следующем запуске пересчёт по новому правилу снимает ×0.5
+        # 风控保护 今天已经宣布了；下次启动时，根据新规则重新计算，删除 ×0.5
         sid, e = sent_entry()
         st = state_with({sid: e})
         day = ps._utc_key(NOW)
@@ -126,24 +126,24 @@ class ProtectionTests(unittest.TestCase):
         (notes, rep), st = prep([row()], a, state=st)
         self.assertEqual(len(signals(notes)), 1)
         self.assertNotIn('×0.5', signals(notes)[0][1])
-        self.assertNotIn('Защита', signals(notes)[0][1])
+        self.assertNotIn('风控保护', signals(notes)[0][1])
 
     def test_no_history_falls_back_to_scanner_results(self):
-        # истории сделок нет: используется собственный учёт сканера по отправленным сигналам
+        # 无交易历史记录：扫描仪自己的记账用于发送 信号
         sid, e = sent_entry()
-        e = dict(e, closed_ms=NOW - H, r=-3.0, risk_pct=1.0)        # −3% по сигналам
+        e = dict(e, closed_ms=NOW - H, r=-3.0, risk_pct=1.0)        # −3% 信号
         st = state_with({sid: e})
         a = acct(equity=100.0, pnl_today=0.0, closed_trades=3, peak_equity=100.0)
         (notes, rep), st = prep([row()], a, state=st)
-        self.assertIn('Защита: риск ×0.5', signals(notes)[0][1])
-        # ручной убыток счёта при этом не важен
+        self.assertIn('风控保护: 风险 ×0.5', signals(notes)[0][1])
+        # 手动账户损失并不重要
         st = state_with({})
         a = acct(equity=100.0, pnl_today=-20.0, closed_trades=3, peak_equity=100.0)
         (notes, rep), st = prep([row()], a, state=st)
         self.assertEqual(len(signals(notes)), 1)
 
     def test_active_pause_lifted_when_signal_pnl_above_threshold(self):
-        # пауза (STOP) уже объявлена сегодня из-за ручных сделок; следующий запуск пересчитывает по сигналам и снимает её
+        # 由于人工交易，今天已宣布暂停 (STOP)；下次启动重新计算 信号 然后把它脱下来
         sid, e = sent_entry()
         st = state_with({sid: e})
         day = ps._utc_key(NOW)
@@ -173,32 +173,32 @@ class ProtectionTests(unittest.TestCase):
         sid, e = sent_entry()
         a = acct(equity=100.0, pnl_today=-2.5 * 100 / 97.5, closed_trades=3, peak_equity=100.0, trades=[])
         (notes, rep), st = prep([row()], a, state=state_with({sid: e}), settings=s)
-        self.assertIn('Защита: риск ×0.5', signals(notes)[0][1])
+        self.assertIn('风控保护: 风险 ×0.5', signals(notes)[0][1])
 
 
 class StageTests(unittest.TestCase):
     def test_stage2_needs_profit_on_signal_trades(self):
         sid, e = sent_entry()
         base = dict(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=50.0)
-        # прибыль только ручная → этап 1
+        # 仅盈利手册 → 第 1 阶段
         (notes, rep), st = prep([row()], acct(trades=[trade(sym='PEPE', pnl=50.0)], **base), state=state_with({sid: e}))
-        self.assertNotIn('Этап риска 2', signals(notes)[0][1])
-        # прибыль по сделке сигнала → этап 2
+        self.assertNotIn('风险阶段 2', signals(notes)[0][1])
+        # 交易利润 信号 → 第二阶段
         (notes, rep), st = prep([row()], acct(trades=[trade(pnl=5.0)], **base), state=state_with({sid: e}))
-        self.assertIn('Этап риска 2', signals(notes)[0][1])
+        self.assertIn('风险阶段 2', signals(notes)[0][1])
 
     def test_drawdown_only_from_signal_trades(self):
         sid, e = sent_entry()
-        # счёт в просадке 20% от пика из-за ручных сделок → этап не понижается
+        # 帐户在 回撤 高峰期的20%由于人工交易→阶段不下降
         (notes, rep), st = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=100.0, trades=[trade(sym='PEPE', pnl=-20.0)]),
                                 state=state_with({sid: e}))
-        self.assertNotIn('понижен до 1%', signals(notes)[0][1])
-        # просадка ≥15% по сделкам сигналов (база = deposit_usd), закрытым вчера → понижение этапа, без дневной защиты
+        self.assertNotIn('已降级为 1%', signals(notes)[0][1])
+        # 回撤 交易额≥15% 信号 （基数=deposit_usd），昨天收盘→阶段性降级，无每日 风控保护
         dep = float(ps.DEFAULTS['deposit_usd'])
         (notes, rep), st = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=80.0,
                                               trades=[trade(pnl=-0.2 * dep, exit_t=NOW // DAY * DAY - 2 * H)]),
                                 state=state_with({sid: e}))
-        self.assertIn('понижен до 1%', signals(notes)[0][1])
+        self.assertIn('已降级为 1%', signals(notes)[0][1])
 
 
 if __name__ == '__main__':

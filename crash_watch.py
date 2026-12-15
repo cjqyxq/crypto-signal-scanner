@@ -44,7 +44,7 @@ def crash_watch_events(bars, timeframe):
 # Presentation and alert cooldown are intentionally separate from detection.
 # Every timeframe still records all WATCH events in latest.json.
 ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000
-FRAME_LABELS = {'15m':'15м','30m':'30м','1h':'1ч','4h':'4ч'}
+FRAME_LABELS = {'15m':'15m','30m':'30m','1h':'1h','4h':'4h'}
 
 
 def prepare_crash_notifications(events_by_symbol, state, now_ms):
@@ -93,15 +93,15 @@ def prepare_crash_notifications(events_by_symbol, state, now_ms):
                         key=lambda f:('15m','30m','1h','4h').index(f))
         latest = max(permitted, key=lambda item:item[1]['bar_close_ms'])[1]
         ratios = [e['volume_ratio'] for _,e in permitted if e['volume_ratio'] is not None]
-        window_summary = ', '.join(f"{h}ч: −{pct}%" for h,pct in sorted(levels.items()))
-        volume = f"до {max(ratios):.2f}× среднего" if ratios else "нет данных"
+        window_summary = ', '.join(f"{h}小时：-{pct}%" for h,pct in sorted(levels.items()))
+        volume = f"最高 {max(ratios):.2f}× 均值" if ratios else "无数据"
         message = "\n".join([
             f"⚠️ BingX · {symbol}USDT",
-            f"Пороги падения: {window_summary}",
-            f"Цена: {latest['close']} USDT",
-            f"Таймфреймы: {', '.join(FRAME_LABELS[f] for f in frames)}",
-            f"Объём (20 свечей): {volume}",
-            "Только WATCH — не сигнал для SHORT."
+            f"跌幅阈值： {window_summary}",
+            f"价格：{latest['close']} USDT",
+            f"周期： {', '.join(FRAME_LABELS[f] for f in frames)}",
+            f"成交量（20 根K线）： {volume}",
+            "仅供观察，不构成做多或做空信号。"
         ])
         key = f"AGG_CRASH:{symbol}:{level}:{latest['bar_close_ms']}"
         results.append((key, message))

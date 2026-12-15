@@ -1,5 +1,5 @@
-"""Новая схема риска live-сигналов: этап 1 (2% / A 3%), этап 2 (4% / A 5% после 10 сделок с чистым плюсом),
-просадка от пика, потолки, низкий приоритет и B-TRANSITION ≤1%, масштабированная дневная защита."""
+"""新的风险计划已上线-信号：第 1 阶段（2% / A 3%），第 2 阶段（10 次交易后净值为 4% / A 5%），
+回撤 从高峰、天花板、低处 优先 和 B-TRANSITION ≤1%，每日缩放风控保护."""
 import io
 import json
 import tempfile
@@ -13,7 +13,7 @@ from test_bingx_account import acct, row, NOW
 RS = ps.DEFAULTS['risk_stages']
 S = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False,
          majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False),
-         protection=dict(ps.DEFAULTS['protection'], disabled_until=None))          # защита включена (в проде временно отключена до 12.12)
+         protection=dict(ps.DEFAULTS['protection'], disabled_until=None))          # 风控保护启用（在生产中暂时禁用，直到 12.12）
 VWAP_LP = 'ROLLING_VWAP_REV_SHORT_15M'
 
 
@@ -46,16 +46,16 @@ class ChoiceTests(unittest.TestCase):
         r = self.c(10, 1.0)
         self.assertEqual((r['stage'], r['base'], r['a'], r['cap']), (2, 4.0, 5.0, 5.0))
         self.assertEqual(self.c(9, 1.0)['stage'], 1)
-        self.assertEqual(self.c(12, 0.0)['stage'], 1)            # чистый результат ≤ 0
+        self.assertEqual(self.c(12, 0.0)['stage'], 1)            # 最终结果 ≤ 0
         self.assertEqual(self.c(12, -3.0)['stage'], 1)
-        self.assertEqual(self.c(12, None)['stage'], 1)           # результат недоступен
+        self.assertEqual(self.c(12, None)['stage'], 1)           # 结果不可用
 
     def test_drawdown_steps_down(self):
-        r = self.c(12, 1.0, eq=80.0, peak=100.0)                 # этап 2, просадка 20%
+        r = self.c(12, 1.0, eq=80.0, peak=100.0)                 # 第二阶段， 回撤 20%
         self.assertEqual((r['stage'], r['base'], r['a'], r['stepped_down']), (1, 2.0, 3.0, True))
-        r = self.c(12, 1.0, eq=86.0, peak=100.0)                 # 14% — без понижения
+        r = self.c(12, 1.0, eq=86.0, peak=100.0)                 # 14% - 没有减少
         self.assertEqual((r['stage'], r['base']), (2, 4.0))
-        r = self.c(2, None, eq=80.0, peak=100.0)                 # этап 1 → 1%
+        r = self.c(2, None, eq=80.0, peak=100.0)                 # 第一阶段 → 1%
         self.assertEqual((r['fallback'], r['base'], r['a']), (True, 1.0, 1.0))
 
     def test_unknown_peak_does_not_step_down(self):
@@ -68,43 +68,43 @@ class SignalRiskTests(unittest.TestCase):
         with grade('B'):
             (notes, rep), st, root = prep([row()], a)
         t = text(notes)
-        self.assertIn('Баланс $80.00 → риск с комиссией $1.60 (2.00%)', t)
-        self.assertIn('маржа 5×', t)
-        self.assertIn('Плечо 5×', t)
-        self.assertIn('Этап риска 1: 2% на сделку, грейд A 3% (потолок 3%)', t)
+        self.assertIn('余额 $80.00 → 含费风险 $1.60 (2.00%)', t)
+        self.assertIn('保证金 5×', t)
+        self.assertIn('杠杆 5×', t)
+        self.assertIn('风险阶段 1: 每笔 2%, A 级 3% (上限 3%)', t)
         with grade('A'):
             (notes, rep), st, root = prep([row()], a)
         t = text(notes)
-        self.assertIn('риск с комиссией $2.40 (3.00%)', t)
-        self.assertIn('Плечо 10×', t)
+        self.assertIn('含费风险 $2.40 (3.00%)', t)
+        self.assertIn('杠杆 10×', t)
 
     def test_stage2_after_10_trades_with_net_profit(self):
-        # с 13.12.2026 плюс по ВСЕМУ счёту (включая ручные сделки) этап 2 не включает: нужен плюс по сделкам сигналов
+        # 从 2026 年 12 月 13 日起，加上整个账户（包括手动交易）第 2 阶段不包括：需要加上交易 信号
         with grade('B'):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=10, peak_equity=80.0, net_pnl_since=1.0))
         self.assertIn('(2.00%)', text(notes))
-        self.assertNotIn('Этап риска 2', text(notes))
+        self.assertNotIn('风险阶段 2', text(notes))
 
     def test_stage2_not_entered_when_net_not_positive_or_unknown(self):
         for net in (-1.0, 0.0, None):
             with grade('A'):
                 (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=15, peak_equity=80.0, net_pnl_since=net))
             self.assertIn('(3.00%)', text(notes))
-            self.assertIn('этап 2 не включён', text(notes))
+            self.assertIn('暂不进入阶段 2', text(notes))
 
     def test_drawdown_from_stage1_falls_back_to_1pct(self):
-        # просадка счёта из-за ручных сделок больше не понижает этап (13.12.2026)
+        # 回撤 账户不再因手动交易而降级 (12/13/2026)
         with grade('A'):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=100.0))
         self.assertIn('(3.00%)', text(notes))
-        self.assertNotIn('понижен до 1%', text(notes))
+        self.assertNotIn('已降级为 1%', text(notes))
 
     def test_low_priority_and_b_transition_stay_1pct(self):
         r = row(strategy=VWAP_LP)
         r['frame'] = '15m'
         with grade('A'):
             (notes, rep), st, root = prep([r], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=5.0))
-        self.assertIn('вес 0.5% риска', text(notes))
+        self.assertIn('权重 0.5% 风险', text(notes))
         with grade('B'):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=5.0),
                                           settings=dict(S, only_a_signals=True), regime='TRANSITION')
@@ -115,9 +115,9 @@ class SignalRiskTests(unittest.TestCase):
         s = dict(S, streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=True))
         with grade('B'), mock.patch.object(ps, 'streak_info', return_value={'active': True, 'n': 3}):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=80.0), settings=s)
-            self.assertIn('(3.00%)', text(notes))                # 2% × 1.5 = 3% = потолок этапа 1
+            self.assertIn('(3.00%)', text(notes))                # 2% × 1.5 = 3% = 第一阶段上限
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=12, peak_equity=80.0, net_pnl_since=1.0), settings=s)
-            self.assertIn('(3.00%)', text(notes))                # этап 1 (нет плюса по сигналам): 2% × 1.5 = 3% = потолок
+            self.assertIn('(3.00%)', text(notes))                # 第 1 阶段（不加 信号): 2% × 1.5 = 3% = 上限
         with grade('A'), mock.patch.object(ps, 'streak_info', return_value={'active': True, 'n': 3}):
             (notes, rep), st, root = prep([row()], acct(equity=80.0, closed_trades=3, peak_equity=80.0), settings=s)
             self.assertIn('(3.00%)', text(notes))
@@ -127,7 +127,7 @@ class SignalRiskTests(unittest.TestCase):
             (notes, rep), st, root = prep([row()], acct(equity=137.5, closed_trades=12, peak_equity=150.0, net_pnl_since=4.25))
         with open(root + '/public_signals_latest.json', encoding='utf-8') as f:
             latest = f.read()
-        for bad in ('137.5', '4.25', 'rs_info', '"rs"', 'Этап риска'):
+        for bad in ('137.5', '4.25', 'rs_info', '"rs"', '风险阶段'):
             self.assertNotIn(bad, latest)
         self.assertNotIn('net_pnl', json.dumps(st, default=str))
 
@@ -141,7 +141,7 @@ class ProtectionScaleTests(unittest.TestCase):
         return sig
 
     def test_stage1_levels(self):
-        # дневной результат счёта теперь включает ручные сделки и на защиту не влияет (13.12.2026): сигналы идут с полным риском
+        # 每日账户结果现在包括手动交易和 风控保护 无影响（2026 年 12 月 13 日）：信号承担全部风险
         for pnl in (-1.0, -2.2, -3.4, -4.5, -6.5):
             sig = self.day(pnl)
             self.assertEqual(len(sig), 1, pnl)

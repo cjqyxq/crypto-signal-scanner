@@ -1,15 +1,15 @@
-"""RESEARCH_PAPERS — три бумажные модели исследовательского бота (ТОЛЬКО paper, в Telegram не уходят).
+"""RESEARCH_PAPERS - 研究机器人的三个论文模型（仅论文，不要去 Telegram）。
 
-Модели (логика 1:1 с /workspace/strategy-research: highwr.vwap_range, batch100 f101, cycle9_s2.retail_vs_trend):
-* VWAP_RANGE_MR_SENS_1H_PAPER  — возврат к VWAP12 в боковике (ER72 < 0.1), вход по закрытию 1h-бара.
-* MT_M1TREND_D1DIP_1D_PAPER    — 30д-тренд + дневной RSI(2): решение раз в сутки по закрытию бара 23:00 UTC.
-* C9S2_RETAIL_VS_TREND_1H_PAPER — тренд (SMA720) + контртрендовая толпа (z лог-L/S глобальных аккаунтов Binance USDT-M).
+模型（与 /workspace/strategy-research 的 1:1 逻辑：highwr.vwap_range、batch100 f101、cycle9_s2.retail_vs_trend）：
+* VWAP_RANGE_MR_SENS_1H_PAPER - 侧向返回到 VWAP12 (ER72 < 0.1)，入场在 1 小时柱收盘时。
+* MT_M1TREND_D1DIP_1D_PAPER — 30 天趋势 + 每日 RSI(2)：每天在 UTC 23:00 收盘时求解一次。
+* C9S2_RETAIL_VS_TREND_1H_PAPER - 趋势 (SMA720) + 反趋势人群（全球 Binance USDT-M 账户的 z log-L/S）。
 
-Изоляция: собственный журнал research_paper_log.json (не paper_log.json), собственные кэши; в probe_candidates, grade,
-risk, protection, Telegram ничего не отдаётся. Только публичные GET (BingX klines, Binance /futures/data). Никаких ордеров.
-Сигналы считаются по закрытым 1h-барам BingX (исследование — Binance USDT-M); σ_дневная = std(pct_change 1h, 720 баров,
-min 360) × √24 — как в коде исследования. Вход по ЗАКРЫТИЮ сигнального бара; оценка: внутрибарно по high/low (стоп первым,
-гэп — по open), плюс «close-only» вариант (как в исследовании: выходы по закрытиям) на тех же входах.
+隔离：自己的期刊research_paper_log.json（不是paper_log.json），自己的缓存；在probe_candidates中，年级，
+风险、保护、Telegram 没有任何东西被泄露。仅限公共 GET（BingX klines、Binance /futures/data）。没有搜查令。
+信号 根据 BingX 的 1 小时收盘柱计算（研究 - Binance USDT-M）； σ_day = std(pct_change 1h, 720 条,
+分钟 360) × √24 - 如研究代码中所示。 入场 通过结束 信号 酒吧； 评分: 柱内高/低 (止损 首先，
+缺口 - 通过开盘），加上“仅收盘”选项（如研究中所示： 出场 通过闭包）在同一 入场.
 """
 import json
 import math
@@ -61,7 +61,7 @@ def save_json(path, doc):
 
 # ---------------------------------------------------------------- hourly grid
 class Grid:
-    """Часовая сетка баров без пропусков: индекс i ↔ t0 + i*H1; отсутствующий бар = None."""
+    """每小时无间隙柱网格：索引 i ↔ t0 + i*H1；缺少栏=无。"""
 
     def __init__(self, bars):
         bars = sorted(bars, key=lambda b: b['t'])
@@ -85,7 +85,7 @@ class Grid:
 
 
 def sig1(g, i, w=720, minp=360):
-    """c.pct_change().rolling(720, min_periods=360).std() (ddof=1) на баре i; None, если данных мало."""
+    """c.pct_change().rolling(720, min_periods=360).std() (ddof=1) 在柱 i 上；如果没有足够的数据，则不会。"""
     xs = []
     for k in range(max(1, i - w + 1), i + 1):
         a, b = g.c[k - 1], g.c[k]
@@ -103,7 +103,7 @@ def sigma_d(g, i):
 
 
 def vwap_n(g, i, n):
-    """Σ(tp·qv)/Σqv за n баров (включая i); tp=(H+L+C)/3; qv ≈ volume·tp (прокси котируемого объёма Binance)."""
+    """n 个柱（包括 i）的 Σ(tp·qv)/Σqv； tp=(H+L+C)/3; qv ≈ 交易量·tp（币安报价量的代理）。"""
     if i - n + 1 < 0:
         return None
     num = den = 0.0
@@ -118,7 +118,7 @@ def vwap_n(g, i, n):
 
 
 def er_n(g, i, n):
-    """|ln(C_i/C_{i-n})| / Σ_{n баров}|ln(C_k/C_{k-1})|."""
+    """|ln(C_i/C_{i-n})| / Σ_{n 根K线}|ln(C_k/C_{k-1})|."""
     if i - n < 0 or not g.full(i - n, i):
         return None
     den = sum(abs(math.log(g.c[k] / g.c[k - 1])) for k in range(i - n + 1, i + 1))
@@ -158,8 +158,8 @@ def signal_vwap(g, i, cfg):
 
 
 def daily_closes(g, i):
-    """Дневные закрытия (UTC) из часовых: день валиден при >=18 из 24 баров (как htf('1D')); -> [(day_start_idx, close)]
-    для подряд идущих дней, заканчивающихся днём бара i (бар i = 23:00 UTC)."""
+    """每日收盘价 (UTC) 每小时：一天对 24 条柱中 >=18 条有效（如 htf('1D')）； -> [(day_start_idx, 关闭)]
+    以柱 i 当天结束的连续几天（柱 i = 23:00 UTC）。"""
     out = []
     day_end = i
     while day_end - 23 >= 0:
@@ -175,7 +175,7 @@ def daily_closes(g, i):
 
 
 def rsi2(closes):
-    """_rsi_s(x, 2): ewm(alpha=1/2, adjust=False) по приростам; None, если цепочка < 3 дней."""
+    """_rsi_s(x, 2): ewm(alpha=1/2, adjustment=False) 按增量；如果链小于 3 天，则无。"""
     if len(closes) < 3:
         return None
     up = dn = None
@@ -221,7 +221,7 @@ def signal_dip(g, i, cfg):
 
 
 def zscore_lsr(series, i, w=720, minp=360):
-    """_zscore(log(ratio)) на баре i по словарю {i: log_ratio}; ffill(limit=3) делается до вызова."""
+    """根据字典，第 i 条上的 _zscore(log(ratio)){i: log_ratio}; ffill(limit=3) 在调用之前完成。"""
     xs = [series[k] for k in range(i - w + 1, i + 1) if series.get(k) is not None]
     if len(xs) < minp or len(xs) < 2 or series.get(i) is None:
         return None
@@ -231,7 +231,7 @@ def zscore_lsr(series, i, w=720, minp=360):
 
 
 def lsr_hourly(g, lsr):
-    """{ts: ratio} → {i: ln(ratio)} для бара i берётся запись с timestamp = t_i + 1ч (срез на закрытии бара); ffill(limit=3)."""
+    """{ts: ratio} → {i: ln(ratio)} 对于第 i 根柱，获取时间戳 = t_i + 1h 的记录（在柱结束时切片）；填充（限制=3）。"""
     out, last, gap = {}, None, 0
     for i in range(g.n):
         v = lsr.get(str(g.t(i) + H1))
@@ -247,7 +247,7 @@ def lsr_hourly(g, lsr):
 
 
 def c9_pre(g, i, cfg):
-    """Тренд + откат без сети. -> (want_long, want_short, r24z, σ_1h, why)."""
+    """趋势+无网回滚。 ->（想要长，想要短，r24z，σ_1h，为什么）。"""
     L = int(cfg['lookback'])
     if i - L < 0 or not g.full(i - L, i):
         return False, False, None, None, 'NO_HISTORY'
@@ -264,7 +264,7 @@ def c9_pre(g, i, cfg):
 
 
 def c9_condition(g, i, cfg, lx):
-    """-> (+1 | -1 | 0, info). up&z<-lz&r24z<-pz → +1; down&z>lz&r24z>pz → -1 (_ev: оба сразу → 0)."""
+    """->（+1 | -1 | 0，信息）。上&z<-lz&r24z<-pz → +1; down&z>lz&r24z>pz → -1（_ev：同时 → 0）。"""
     wl, ws, r, s1, why = c9_pre(g, i, cfg)
     if why:
         return 0, {'why': why}
@@ -282,7 +282,7 @@ def signal_c9(g, i, cfg, lx):
     ev, info = c9_condition(g, i, cfg, lx)
     if ev == 0:
         return None, info.get('why', 'NO_SIGNAL_Z')
-    prev, _ = c9_condition(g, i - 1, cfg, lx)         # _edge: вход только в момент появления сигнала
+    prev, _ = c9_condition(g, i - 1, cfg, lx)         # _edge: 入场 只在出现的那一刻 信号
     if prev == ev:
         return None, 'NOT_ONSET'
     s = info['sigma_d']
@@ -302,18 +302,18 @@ def _result(row, v, t, px, reason, bars, cfg):
 
 
 def step_bar(row, v, b, cfg):
-    """Один закрытый бар b для варианта v ('ib' внутрибарно, 'co' по закрытиям). Возвращает True, если вариант закрыт."""
+    """选项 v 的一根闭合柱 b（'ib' 柱内，'co' 收盘）。如果选项关闭则返回 True。"""
     st = row[v]
     if st['status'] != 'open' or b['t'] <= st['eval_t']:
         return st['status'] != 'open'
     st['eval_t'] = b['t']
-    age = (b['t'] - row['signal_open_ms']) // H1          # 1 = первый бар после входа
+    age = (b['t'] - row['signal_open_ms']) // H1          # 1 = 之后的第一个小节 入场
     L = row['side'] == 'LONG'
     sl, tp = row['stop'], row['take']
     if v == 'ib':
         sl_hit = b['l'] <= sl if L else b['h'] >= sl
         tp_hit = tp is not None and (b['h'] >= tp if L else b['l'] <= tp)
-        if sl_hit:                                         # оба в одной свече → стоп первым; гэп — по open
+        if sl_hit:                                         # 两者合二为一 K线 → 止损 第一；间隙 - 通过打开
             px = min(b['o'], sl) if L else max(b['o'], sl)
             _result(row, v, b['t'] + H1, px, 'stop' if not tp_hit else 'both_stop_first', age, cfg)
             return True
@@ -335,7 +335,7 @@ def step_bar(row, v, b, cfg):
 def advance_rows(rows, grids, cfg, now_ms=None):
     for r in rows:
         if now_ms and r['status'] == 'open' and now_ms - r['entry_t'] > (r['max_bars'] + 24) * H1:
-            for v in ('ib', 'co'):                           # нет свежих баров дольше суток после срока — снимаем с учёта
+            for v in ('ib', 'co'):                           # 截止日期后 24 小时内没有新的酒吧 - 我们已注销
                 if r[v]['status'] == 'open':
                     r[v]['status'] = 'expired'
             r['status'] = 'expired'
@@ -373,7 +373,7 @@ class LsrError(Exception):
 
 
 def lsr_fetch(ext, hosts, sym, limit, end_ms=None):
-    """Публичный GET /futures/data/globalLongShortAccountRatio (1h). -> [(ts, ratio)]; LsrError с причиной."""
+    """公共 GET /futures/data/globalLongShortAccountRatio (1h)。 -> [(ts, 比率)]; LsrError 有原因。"""
     p = {'symbol': sym + 'USDT', 'period': '1h', 'limit': int(limit)}
     if end_ms:
         p['endTime'] = int(end_ms)
@@ -403,7 +403,7 @@ def lsr_fetch(ext, hosts, sym, limit, end_ms=None):
 
 
 def lsr_update(ext, cfg, cache, sym, latest_ts, ctl):
-    """Дополняет кэш символа до latest_ts (≤2 запроса). ctl — счётчик блокировок/бюджета запуска."""
+    """将符号缓存扩展到latest_ts（≤2 个请求）。 ctl — 锁定/运行预算计数器。"""
     cur = cache.setdefault('v', {}).setdefault(sym, {})
     keep = int(cfg['lsr_keep'])
     have = sorted(int(k) for k in cur)
@@ -411,7 +411,7 @@ def lsr_update(ext, cfg, cache, sym, latest_ts, ctl):
     if have and have[-1] >= latest_ts:
         return
     hosts = cfg['lsr_hosts']
-    if have and have[-1] >= latest_ts - 400 * H1:        # докачка хвоста
+    if have and have[-1] >= latest_ts - 400 * H1:        # 尾抽
         rows = lsr_fetch(ext, hosts, sym, min(500, (latest_ts - have[-1]) // H1 + 2))
         ctl['requests'] += 1
     else:
@@ -459,8 +459,8 @@ def summarize(trades):
 
 # ---------------------------------------------------------------- main entry
 def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sleep):
-    """Один проход. Никогда не бросает исключений. Ничего не отдаёт в probe_candidates / Telegram.
-    fetch — GET BingX (scanner.http_json), ext — GET прочих хостов (Binance public)."""
+    """一过。从不抛出异常。不会向probe_candidates / Telegram 提供任何内容。
+    fetch — 获取 BingX (scanner.http_json)，ext — 获取其他主机（Binance 公共）。"""
     c = dict(DEFAULT, **(cfg or {}))
     info = {'status': 'OK', 'symbols': 0, 'grids': 0, 'boot': 0, 'new_bar': None, 'entries': {}, 'skips': {},
             'errors': [], 'lsr_requests': 0}
@@ -478,12 +478,12 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
     cache = load_json(os.path.join(root, BARS_FILE), {})
     store = cache.setdefault('bars', {})
     meta = cache.setdefault('meta', {})
-    last_closed = (now_ms // H1) * H1 - H1                 # открытие последнего закрытого 1h-бара
+    last_closed = (now_ms // H1) * H1 - H1                 # 最后收盘 1 小时柱的开盘价
     open_syms = {r['symbol'] for r in trades if r['status'] == 'open' or r['co']['status'] == 'open'}
     syms = list(dict.fromkeys([s for s in scan_symbols] + [s for s in c['core11']] + sorted(open_syms)))
     info['symbols'] = len(syms)
     keep = int(c['cache_bars'])
-    # 1) бары из уже скачанного сканером рынка (бесплатно) → кэш
+    # 1) 扫描仪已从市场下载的金条（免费）→ 缓存
     for s in syms:
         bars = marketdata.get((s, '1h'))
         if bars:
@@ -493,7 +493,7 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
                     merged[b['t']] = [b['t'], b['o'], b['h'], b['l'], b['c'], b['v']]
             store[s] = [merged[t] for t in sorted(merged)][-keep:]
             meta.setdefault(s, {})['seen'] = now_ms
-    # 2) догрузка: недостающая история (≥ bootstrap) и символы без свежих баров (открытые позиции / core11)
+    # 2) 额外加载：缺少历史记录（≥ bootstrap）和没有新鲜柱的符号（未平仓头寸/ core11）
     need = int(c['bootstrap_bars']) - 200
 
     def stale(s):
@@ -535,7 +535,7 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
     for s in [s for s in store if s not in syms and now_ms - int(meta.get(s, {}).get('seen', 0)) > 7 * 24 * H1]:
         store.pop(s, None)
         meta.pop(s, None)
-    # 3) сетки
+    # 3）网格
     grids = {}
     for s in syms:
         b = store.get(s)
@@ -545,12 +545,12 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
             except Exception as e:
                 info['errors'].append('grid_' + type(e).__name__)
     info['grids'] = len(grids)
-    if grids:                                               # бар, который реально есть в данных (рынок скачан чуть раньше now)
+    if grids:                                               # 数据中实际存在的栏（现在下载市场的时间早了一点）
         last_closed = min(last_closed, max(g.t(g.n - 1) for g in grids.values()))
-    # 4) открытые позиции — по новым барам
+    # 4) 未平仓头寸 - 在新柱上
     advance_rows(trades, grids, c, now_ms)
     ids = {r['id'] for r in trades}
-    # 5) новые сигналы по моделям
+    # 5）新 信号 按型号
     lsr_cache = load_json(os.path.join(root, LSR_FILE), {})
     ctl = {'requests': 0, 'blocked': None}
     ext_budget_t0 = time.time()
@@ -573,7 +573,7 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
         mc.setdefault('cost_a_each_side', c['cost_a_each_side'])
         done = int(prog.get(model, 0))
         if done == 0:
-            bars_todo = [last_closed]                      # первый запуск: только последний бар, без истории
+            bars_todo = [last_closed]                      # 第一次运行：只有最后一个柱，没有历史记录
         else:
             first = max(done + H1, last_closed - (int(c['max_catchup_bars']) - 1) * H1)
             bars_todo = list(range(first, last_closed + 1, H1))
@@ -599,7 +599,7 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
                     sig, why = signal_dip(g, i, mc)
                 else:
                     sig, why = None, None
-                    # дешёвый префильтр без сети: тренд + откат по 24ч-доходности
+                    # 无网络的廉价预过滤器：趋势+基于24小时盈利能力的回滚
                     _wl, _ws, _r, _s1, pwhy = c9_pre(g, i, mc)
                     if pwhy:
                         why = pwhy
@@ -641,7 +641,7 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
     advance_rows(trades, grids, c, now_ms)
     info['lsr_requests'] = ctl['requests']
     info['lsr_blocked'] = ctl['blocked']
-    # 6) прогрев кэша L/S для core11 (и далее по списку), чтобы z был готов к моменту сигнала
+    # 6) 预热 core11（以及列表中的其他部分）的 L/S 缓存，以便 z 此时准备就绪 信号
     mc9 = c['c9s2_retail_vs_trend']
     if mc9.get('enabled', True) and ctl['blocked'] is None:
         warmed = 0
@@ -669,7 +669,7 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
                 info['lsr_warm_error'] = type(e).__name__
         info['lsr_warm'] = warmed
         info['lsr_requests'] = ctl['requests']
-    # 7) сохранение
+    # 7）节省
     ledger['updated_ms'] = now_ms
     ledger['trades'] = trades[-5000:]
     summ = summarize(ledger['trades'])
@@ -688,7 +688,7 @@ def _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sl
 
 
 def scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep=time.sleep):
-    """Обёртка: любая ошибка → статус, исключения наружу не идут (на live-сканер не влияет)."""
+    """包装器：任何错误→状态，异常不会传到外面（不影响实时扫描仪）。"""
     try:
         return _scan(root, marketdata, scan_symbols, now_ms, cfg, fetch, ext, sleep)
     except Exception as e:

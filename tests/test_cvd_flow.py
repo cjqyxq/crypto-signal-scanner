@@ -1,4 +1,4 @@
-"""CVD-прокси: метрики, провайдер с фолбэком, аннотации (не блокируют), paper-модель CVD_DIVERGENCE_REV_1H."""
+"""CVD 代理：指标、具有后备功能的提供程序、注释（不阻止）、纸质模型 CVD_DIVERGENCE_REV_1H。"""
 import tempfile
 import json
 import unittest
@@ -10,7 +10,7 @@ import public_signals as ps
 H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))   # тесты по умолчанию — полный этап   # легаси-тесты старой схемы риска; новая схема — tests/test_risk_stages.py
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))   # 默认测试 - 旧风险方案的全阶段遗留测试；新方案-tests/test_risk_stages.py
 CFG = S['cvd']
 T0 = NOW - 100 * H
 
@@ -29,18 +29,18 @@ class MetricsTests(unittest.TestCase):
     def test_parse_and_slope_divergence_both_sides(self):
         arr = [kl(T0 + i * H, 100 + i) for i in range(3)]
         self.assertEqual(len(cf.parse_klines(arr + [[1, 2]])), 3)
-        up = rows_from([100 + i * 0.5 for i in range(40)], 30.0, T0)           # цена растёт, продают по рынку
+        up = rows_from([100 + i * 0.5 for i in range(40)], 30.0, T0)           # 价格上涨，他们根据市场情况出售
         m = cf.metrics(up, T0, '1h', 12, CFG)
         self.assertAlmostEqual(m['cvd_slope'], -0.4)
         self.assertEqual(m['cvd_div'], 'BEARISH')
-        dn = rows_from([100 - i * 0.5 for i in range(40)], 70.0, T0)           # цена падает, покупают
+        dn = rows_from([100 - i * 0.5 for i in range(40)], 70.0, T0)           # 价格下跌，买
         m = cf.metrics(dn, T0, '1h', 12, CFG)
         self.assertAlmostEqual(m['cvd_slope'], 0.4)
         self.assertEqual(m['cvd_div'], 'BULLISH')
         flat = rows_from([100.0] * 40, 70.0, T0)
         self.assertEqual(cf.metrics(flat, T0, '1h', 12, CFG)['cvd_div'], 'NONE')
-        self.assertIsNone(cf.metrics(up, T0 + H, '1h', 12, CFG))                  # нет бара якоря
-        self.assertIsNone(cf.metrics(up[:5], up[4]['t'], '1h', 12, CFG))          # мало истории
+        self.assertIsNone(cf.metrics(up, T0 + H, '1h', 12, CFG))                  # 无锚杆
+        self.assertIsNone(cf.metrics(up[:5], up[4]['t'], '1h', 12, CFG))          # 小历史
 
     def test_agreement(self):
         self.assertEqual(cf.agreement('LONG', 0.1), 'AGREE')
@@ -65,7 +65,7 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(len(p.get('BTC', '1h')), 60)
         self.assertEqual(p.source, 'binance_spot_mirror')
         p.get('BTC', '1h')
-        self.assertEqual(len(calls), 2)                                      # второй вызов — из кэша
+        self.assertEqual(len(calls), 2)                                      # 第二个调用来自缓存
 
     def test_unavailable_returns_none_and_circuit_breaker(self):
         def boom(*a):
@@ -76,7 +76,7 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(p.disabled)
         n = p.fetches
         self.assertIsNone(p.get('D', '1h'))
-        self.assertEqual(p.fetches, n)                                      # после 3 неудач запросов больше нет
+        self.assertEqual(p.fetches, n)                                      # 3次失败后不再有请求
         self.assertTrue(p.summary()['errors'])
 
     def test_budget_and_disabled(self):
@@ -93,15 +93,15 @@ class ProviderTests(unittest.TestCase):
 
 
 def synth(flip=False, cvd_ok=True):
-    """80 часовых баров: два свинга (56 и 70), CVD расходится с ценой, на 79-м баре подтверждение разворота."""
+    """80 小时柱：两个波动（56 和 70），CVD 与价格背离，79 柱反转确认。"""
     closes = [110.0] * 44
-    closes += [110 - 0.8 * i for i in range(12)]            # 44..55 вниз
-    closes += [100.0]                                       # 56 свинг-1
-    closes += [101 + 1.7 * i for i in range(7)]             # 57..63 вверх
-    closes += [111 - 2.2 * i for i in range(6)]             # 64..69 вниз
-    closes += [96.0]                                        # 70 свинг-2 (ниже свинга-1)
-    closes += [97 + 0.5 * i for i in range(8)]              # 71..78 вверх
-    closes += [102.0]                                       # 79 подтверждение
+    closes += [110 - 0.8 * i for i in range(12)]            # 44..55 下降
+    closes += [100.0]                                       # 56 摇摆-1
+    closes += [101 + 1.7 * i for i in range(7)]             # 57..63 向上
+    closes += [111 - 2.2 * i for i in range(6)]             # 64..69 下降
+    closes += [96.0]                                        # 70 swing-2（低于 swing-1）
+    closes += [97 + 0.5 * i for i in range(8)]              # 71..78 向上
+    closes += [102.0]                                       # 79 确认
     assert len(closes) == 80
     if flip:
         closes = [220 - c for c in closes]
@@ -127,7 +127,7 @@ class ModelTests(unittest.TestCase):
         frac = (z['reference_close'] - z['stop']) / z['reference_close']
         self.assertGreaterEqual(frac, 0.02)
         self.assertAlmostEqual(z['take'] - z['reference_close'], 2 * (z['reference_close'] - z['stop']))
-        self.assertLess(z['stop'], min(b['l'] for b in bars[68:72]))        # стоп за свингом
+        self.assertLess(z['stop'], min(b['l'] for b in bars[68:72]))        # 止损 秋千后面
 
     def test_bearish_divergence_candidate(self):
         bars, rows = synth(flip=True)
@@ -197,7 +197,7 @@ class AnnotationTests(unittest.TestCase):
         rec = st['public_signals']['sent'][r['id']]
         self.assertEqual((rec['cvd_agree'], rec['cvd_div']), ('AGREE', 'BEARISH'))
         self.assertLess(rec['cvd_slope'], 0)
-        # лонг против CVD: помечен DISAGREE, но НЕ блокируется
+        # 多单(LONG) 与 CVD：标记为“不同意”但未阻止
         lg = row(strategy='BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H', side='LONG', symbol='LNG', stop=97.0, take=106.0)
         (notes, rep), st = self.run_prepare([lg], FakeProvider(self.rising_sell_rows()), regime='UPTREND')
         self.assertEqual(st['public_signals']['sent'][lg['id']]['cvd_agree'], 'DISAGREE')
@@ -229,7 +229,7 @@ class AnnotationTests(unittest.TestCase):
         return out, state
 
     def test_funding_annotated_on_live_and_paper_not_blocking_by_default(self):
-        r = row()                                  # SHORT, funding отрицательный -> FAIL, но отправляется
+        r = row()                                  # SHORT，资金为负 -> 失败，但已发送
         (notes, rep), st = self.run_prepare_funding([r], {r['symbol']: {'pct8h': -0.02}})
         self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)
         rec = st['public_signals']['sent'][r['id']]
@@ -246,7 +246,7 @@ class AnnotationTests(unittest.TestCase):
         self.assertIn('FUNDING_FAIL_SHORT', json.dumps(rep['skips_this_run']))
         p = row(strategy='CVD_DIVERGENCE_REV_1H', side='LONG', symbol='PPP', stop=97.0, take=106.0)
         (notes, rep), st = self.run_prepare_funding([p], {'PPP': {'pct8h': 0.09}}, enforce=True, regime='UPTREND')
-        self.assertIn(p['id'], st['public_signals']['paper'])         # paper не блокируется
+        self.assertIn(p['id'], st['public_signals']['paper'])         # 纸张没有被堵塞
 
 
 if __name__ == '__main__':
@@ -266,7 +266,7 @@ class DeadHostTests(unittest.TestCase):
             return rows
         prov = cf.Provider({'enabled': True}, fetch=fetch)
         if prov is None:
-            self.skipTest('Provider без fetch-параметра')
+            self.skipTest('没有获取参数的提供者')
         prov.get('BTC', '1h'); prov.get('ETH', '1h')
         self.assertEqual(sum(1 for c in calls if 'fapi' in c), 1)
         self.assertEqual(prov.summary()['source'], 'binance_spot_mirror')

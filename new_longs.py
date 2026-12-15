@@ -1,11 +1,11 @@
-"""Две новые ЛОНГ-модели, только PAPER (в Telegram не отправляются, см. settings.json -> paper_only_models).
+"""两个新 多单(LONG)-models，仅限 PAPER（不发送到 Telegram，请参阅 settings.json -> paper_only_models）。
 
-VP_SUPPORT_LONG_1H        — отскок от POC / VAL профиля объёма прошлого дня и прошлой недели.
-OVERSOLD_HL_BREAK_LONG_1H — перепроданность -> higher low -> закрытие выше последнего локального максимума между ними.
+VP_SUPPORT_LONG_1H — 从前一天和上周的 POC/VAL 交易量曲线反弹。
+OVERSOLD_HL_BREAK_LONG_1H — 超卖 -> 低点更高 -> 收盘价高于它们之间的最后一个局部高点。
 
-Используются только закрытые нативные свечи BingX 1h (последняя свеча массива = сигнальная, закрытая).
-Никаких ордеров; кандидат регистрируется в бумажном журнале как у остальных моделей
-(вход — открытие следующей свечи, тейк пересчитывает paper_journal по своей политике 2:1).
+仅使用封闭的本机 K线 BingX 1 小时（最新 K线 数组= 信号，关闭）。
+没有认股权证；候选人像其他模型一样在纸质期刊上注册
+(入场 ——打开下一个 K线, 止盈 根据其 2:1 策略重新计算 paper_journal）。
 """
 from math import isfinite
 
@@ -13,23 +13,23 @@ HOUR = 3_600_000
 DAY = 24 * HOUR
 NAMES = ('VP_SUPPORT_LONG_1H', 'OVERSOLD_HL_BREAK_LONG_1H')
 
-BINS = 48                 # число ценовых ячеек профиля
-VALUE_AREA = 0.70         # доля объёма в Value Area
-VOL_RATIO_MIN = 1.3       # объём сигнальной свечи >= 1.3 x среднего за 20 баров
-TOUCH_TOL = 0.001         # «касание» уровня: low <= level * (1 + 0.1%)
-ATR_STOP_BUFFER = 0.15    # стоп ниже уровня на 0.15 ATR
-MIN_STOP_FRAC = 0.02      # стоп не ближе 2% к цене сигнала
+BINS = 48                 # 配置文件价格单元格数量
+VALUE_AREA = 0.70         # 价值领域的销量份额
+VOL_RATIO_MIN = 1.3       # 体积 信号 K线 >= 1.3 x 20 条平均值
+TOUCH_TOL = 0.001         # “触摸”级别：低 <= 级别 * (1 + 0.1%)
+ATR_STOP_BUFFER = 0.15    # 止损 低于水平 0.15 ATR
+MIN_STOP_FRAC = 0.02      # 止损不低于价格的2% 信号
 MAX_STOP_FRAC = 0.20
 RR = 2.0
-MIN_DAY_BARS = 20         # из 24 часов прошлого дня
-MIN_WEEK_BARS = 120       # из 168 часов прошлых 7 суток
+MIN_DAY_BARS = 20         # 从前一天 24 小时开始
+MIN_WEEK_BARS = 120       # 过去 7 天内 168 小时中
 
 RSI_PERIOD = 14
 RSI_OVERSOLD = 30.0
-VWAP_WINDOW = 48          # скользящий VWAP по 48 часам
+VWAP_WINDOW = 48          # VWAP 滚动 48 小时
 VWAP_ATR_MULT = 2.0       # close <= VWAP - 2 ATR
-OVERSOLD_LOOKBACK = 36    # окно поиска минимума перепроданности (баров)
-MAX_BARS_AFTER_HL = 12    # пробой должен случиться не позже чем через 12 баров после higher low
+OVERSOLD_LOOKBACK = 36    # 超卖最小值的搜索窗口（柱）
+MAX_BARS_AFTER_HL = 12    # 突破必须在最高低点之后 12 根柱内发生
 HL_BUFFER_ATR = 0.15
 
 
@@ -45,7 +45,7 @@ def atr_series(bars, period=14):
 
 
 def rsi_series(bars, period=RSI_PERIOD):
-    """RSI Уайлдера; значения None, пока не накоплено period изменений."""
+    """维尔德的 RSI；直到变化期累积起来之后才会出现这种情况。"""
     closes = [b['c'] for b in bars]
     out = [None] * len(closes)
     if len(closes) <= period:
@@ -72,11 +72,11 @@ def rolling_vwap(bars, i, window=VWAP_WINDOW):
     return sum((b['h'] + b['l'] + b['c']) / 3 * b['v'] for b in seg) / vol
 
 
-# ---------------- профиль объёма ----------------
+# ---------------- 体积分布 ----------------
 
 def volume_profile(bars, bins=BINS, value_area=VALUE_AREA):
-    """Объём каждой свечи распределяется равномерно по ячейкам, которые перекрывает диапазон [low, high].
-    Возвращает {'poc','val','vah','low','high','total'} или None."""
+    """各体积 K线 均匀分布在与[低、高]范围重叠的单元格中。
+    退货 {'poc','val','vah','low','high','total'} 或无。"""
     bars = [b for b in bars if all(isfinite(b[k]) for k in ('h', 'l', 'v')) and b['v'] > 0]
     if len(bars) < 2:
         return None
@@ -88,7 +88,7 @@ def volume_profile(bars, bins=BINS, value_area=VALUE_AREA):
     vols = [0.0] * bins
     for b in bars:
         l, h = b['l'], b['h']
-        if h <= l:                                     # свеча-точка — весь объём в одну ячейку
+        if h <= l:                                     # K线-point - 一个单元格中的整个体积
             vols[min(bins - 1, int((l - lo) / step))] += b['v']
             continue
         i0 = min(bins - 1, int((l - lo) / step))
@@ -116,7 +116,7 @@ def volume_profile(bars, bins=BINS, value_area=VALUE_AREA):
 
 
 def profile_levels(bars):
-    """Уровни POC / VAL прошлого дня и прошлой недели (календарные сутки UTC до дня сигнальной свечи)."""
+    """最后一天和上周（日历日 UTC 至当天）的 POC/VAL 水平 信号 K线)."""
     today = bars[-1]['t'] // DAY * DAY
     day = [b for b in bars if today - DAY <= b['t'] < today]
     week = [b for b in bars if today - 7 * DAY <= b['t'] < today]
@@ -124,11 +124,11 @@ def profile_levels(bars):
     if len(day) >= MIN_DAY_BARS:
         p = volume_profile(day)
         if p:
-            levels += [('день POC', p['poc']), ('день VAL', p['val'])]
+            levels += [('概念验证日', p['poc']), ('天值', p['val'])]
     if len(week) >= MIN_WEEK_BARS:
         p = volume_profile(week)
         if p:
-            levels += [('неделя POC', p['poc']), ('неделя VAL', p['val'])]
+            levels += [('概念验证周', p['poc']), ('周值', p['val'])]
     return levels
 
 
@@ -145,7 +145,7 @@ def _candidate(name, symbol, bars, stop):
 
 
 def vp_support(symbol, bars):
-    """Касание/прокол POC или VAL сверху, закрытие выше уровня, объём >= 1.3x, стоп под уровнем."""
+    """从上方接触/刺穿 POC 或 VAL，收盘价高于水平，成交量 >= 1.3x， 止损 低于水平。"""
     if len(bars) < 40:
         return None, 'DATA_MISSING'
     b, p = bars[-1], bars[-2]
@@ -157,7 +157,7 @@ def vp_support(symbol, bars):
         return None, 'CHECKED_NO_SIGNAL'
     atr = atr_series(bars[-60:])[-1]
     best = None
-    for label, level in sorted(levels, key=lambda x: -x[1]):          # ближайший сверху уровень первым
+    for label, level in sorted(levels, key=lambda x: -x[1]):          # 最接近顶部的级别是第一个
         touched = b['l'] <= level * (1 + TOUCH_TOL)
         if p['c'] > level and touched and b['c'] > level:
             best = (label, level)
@@ -174,7 +174,7 @@ def vp_support(symbol, bars):
 
 
 def oversold_hl_break(symbol, bars):
-    """Перепроданность (RSI14 < 30 или close <= VWAP48 - 2 ATR) -> higher low -> закрытие выше максимума между ними."""
+    """超卖（RSI14 < 30 或收盘价 <= VWAP48 - 2 ATR）-> 低点更高 -> 收盘价高于中间高点。"""
     n = len(bars)
     if n < 120:
         return None, 'DATA_MISSING'
@@ -188,12 +188,12 @@ def oversold_hl_break(symbol, bars):
         v = rolling_vwap(bars, i)
         return v is not None and bars[i]['c'] <= v - VWAP_ATR_MULT * atr[i]
 
-    # минимум перепроданности — самый низкий low в окне, рядом с которым была перепроданность
+    # 超卖最小值 - 超卖窗口旁边的最低低点
     lows = sorted(range(start, n - 3), key=lambda i: bars[i]['l'])
     lo = next((i for i in lows if any(oversold(j) for j in range(max(0, i - 2), min(n, i + 3)))), None)
     if lo is None:
         return None, 'CHECKED_NO_SIGNAL'
-    # higher low: последний фрактальный минимум (2 бара с каждой стороны) после lo, выше lo
+    # 较高低点：lo 之后、高于 lo 的最后一个分形低点（每侧 2 个柱）
     hl = None
     for i in range(n - 3, lo + 1, -1):
         if i < lo + 2:
@@ -221,7 +221,7 @@ def oversold_hl_break(symbol, bars):
 
 
 def latest(symbol, market):
-    """(кандидаты, статусы) — тот же интерфейс, что у остальных пробников сканера."""
+    """（候选者、状态）- 与其他扫描仪探针相同的界面。"""
     out, status = [], {name: 'NATIVE_DATA_MISSING' for name in NAMES}
     bars = market.get((symbol, '1h'))
     if not bars:

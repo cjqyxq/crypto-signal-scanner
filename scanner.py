@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-from translator import to_zh
 from v2_v3_forward_comparison import update as v2_v3_comparison_update
 from strategy_tournament import score_trades as tournament_score_trades
 from market_regime_v4 import evaluate as v4_regime_evaluate
@@ -23,12 +22,12 @@ from research_probes import latest as research_probe_candidates, _candidate as r
 from smc_probes import latest as smc_probe_candidates, NAMES as SMC_NAMES, VERSION as SMC_VERSION
 from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
-import bingx_account  # PUBLIC: read-only аккаунт
+import bingx_account  # PUBLIC：只读帐户
 import http_retry
 import position_watch
-import cvd_flow  # PUBLIC: CVD-прокси (paper-only)
-import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range, rs_long_vs_btc, research_papers  # PUBLIC: funding / реальный OI / моментум-портфель (paper-only)
-from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only лонг-модели
+import cvd_flow  # 公开：CVD 代理（仅限纸质）
+import deriv_data, deriv_models, momentum_ls, liquidations, news_impulse, pump_fade, vwap_range, rs_long_vs_btc, research_papers  # 公开：资金/实际 OI/动量投资组合（仅限纸质）
+from new_longs import latest as new_long_candidates  # PUBLIC: 2 paper-only 多单(LONG)-模型
 from bingx_universe import select as select_bingx_universe, active_symbols as active_paper_symbols
 from oi_research import CORE as OI_CORE, parse as oi_parse, record as oi_record, evaluate as oi_evaluate
 from smart_money_radar import (CORE as SMR_CORE, NAMES as SMR_NAMES, VERSION as SMR_VERSION,
@@ -79,7 +78,7 @@ ROOT = Path(__file__).resolve().parent
 STATE_PATH = ROOT / 'state.json'
 # PUBLIC VERSION: only these models are active (settings.json / env ACTIVE_MODELS).
 PUBLIC_ACTIVE = public_signals.active_models(ROOT)
-# PUBLIC: выход по времени — N свечей ТФ модели (settings.json -> time_exit), исход помечается 'time_exit'
+# PUBLIC: 出场 按时间 - N K线 模型 TF（settings.json -> time_exit），结果标记为“time_exit”
 import paper_journal as _paper_journal
 _paper_journal.TIME_EXIT_REASON = 'time_exit'
 PUBLIC_TIME_EXIT = public_signals.apply_time_exit(_paper_journal.HOLDS, public_signals.load_settings(ROOT))
@@ -103,7 +102,7 @@ def _http_json_once(url, params=None, post=None):
 
 
 def http_json(url, params=None, post=None):
-    # BingX GET: повтор при лимите 100410 (1/2/4 с + джиттер, общий бюджет сна на запуск); POST и другие хосты — без повторов лимита
+    # BingX GET：以限制 100410 重试（1/2/4 s + 抖动，每次启动的总睡眠预算）； POST 和其他主机 - 无重复限制
     if post is None and url.startswith('https://open-api.bingx.com/'):
         return http_retry.call_with_retry(lambda: _http_json_once(url, params, post))
     return _http_json_once(url, params, post)
@@ -124,7 +123,7 @@ def normalize_row(x, provider):
 
 
 def fetch_bingx(symbol, frame):
-    # Короткий пейсинг; повтор при BingX 100410 («попробуйте позже») делает http_json (http_retry, 1/2/4 с + джиттер).
+    # 节奏短；在 BingX 100410 上重试（“稍后重试”）执行 http_json（http_retry，1/2/4 s + 抖动）。
     # Never represent fallback candles as native BingX.
     KLINE_PACER.wait()
     doc = http_json('https://open-api.bingx.com/openApi/swap/v3/quote/klines',
@@ -301,7 +300,6 @@ def signal(symbol, frame, candles):
 
 
 def telegram(text):
-    text = to_zh(text)
     token=os.getenv('TELEGRAM_BOT_TOKEN','').strip(); chat=os.getenv('TELEGRAM_CHAT_ID','').strip()
     if not token or not chat:return False
     p=urllib.parse.urlencode({'chat_id':chat,'text':text,'disable_web_page_preview':'true'}).encode()
@@ -338,7 +336,7 @@ def main():
             pass
         except (ValueError, OSError) as exc:
             journal_errors.append(path.name+':'+type(exc).__name__)
-    # Хвосты трейлинга (статус 'runner') дальше считаются по свечам — их символы тоже нужны.
+    # 然后根据以下方式对尾部（“跑步者”状态）进行计数 K线 ——他们的符号也是需要的。
     for _bk in ('paper','sent','virtual'):
         for _v in ((state.get('public_signals') or {}).get(_bk) or {}).values():
             if isinstance(_v,dict) and _v.get('status')=='runner' and _v.get('symbol'):
@@ -426,17 +424,17 @@ def main():
                 if key in state['notified']: continue
                 label='BINGX' if provider=='BingX' else f'{provider} PROXY — NOT CONFIRMED ON BINGX'
                 sized=h.get('paper_position')
-                size_info=(f'\nБумажный сценарий: номинал {sized["nominal_usdt"]} USDT, '
-                           f'маржа 5x {sized["margin_5x_usdt"]} / 10x {sized["margin_10x_usdt"]} USDT, '
-                           f'риск {sized["paper_risk_budget_usdt"]} USDT при условных $365.'
+                size_info=(f'\n纸质脚本：面值 {sized["nominal_usdt"]} USDT, '
+                           f'保证金 5x {sized["margin_5x_usdt"]} / 10x {sized["margin_10x_usdt"]} USDT, '
+                           f'风险 {sized["paper_risk_budget_usdt"]} USDT 名义价格为 365 美元。'
                            if sized else '')
                 msg=(f'{label}\n{sym}USDT {frame} {h["strategy"]} {h["side"]}\n'
-                     f'Закрытая свеча {snapshots[-1]["closed_bar_utc"]}\n'
-                     f'Цена закрытия {last["c"]} | SL {h["stop_illustrative"]} | TP {h["take_illustrative"]}'
+                     f'关闭 K线 {snapshots[-1]["closed_bar_utc"]}\n'
+                     f'收盘价 {last["c"]} | SL {h["stop_illustrative"]} | TP {h["take_illustrative"]}'
                      f'{size_info}\n'
-                     'ТОЛЬКО PAPER/WATCH. Вход на следующей свече может отличаться. '
-                     'Реальный свободный риск корзины BTC/ETH/TRX неизвестен. '
-                     'CLAUDE_RESTORED — восстановленный исторический вход, всё ещё ТОЛЬКО PAPER. FLAG_PROXY — отдельная экспериментальная модель.')
+                     '仅限纸质/手表。 入场 在下一个 K线 可能会有所不同。 '
+                     'BTC/ETH/TRX 篮子的实际自由风险未知。 '
+                     'CLAUDE_RESTORED - 恢复历史 入场，仍然只有纸。 FLAG_PROXY 是一​​个单独的实验模型。')
                 notifications.append((key,msg))
     # Continue assessing WATCH events for 72 hours, even after the
     # threshold-crossing candle disappears from the next scan.
@@ -461,12 +459,12 @@ def main():
     bull_long_cycle={'source_setups':0,'regime_accepted':0,
                      'reversal_setups':0,'uptrend_setups':0,
                      'rejected_or_unverified':0}
-    # PUBLIC: CVD-прокси (taker-buy klines Binance), только paper; ограничено числом монет и запросов
+    # 公开：CVD 代理（taker-buy klines Binance），仅限纸质；受硬币数量和请求数量限制
     _pub_settings=public_signals.load_settings(ROOT)
     cvd_provider=cvd_flow.Provider(_pub_settings['cvd'])
     public_signals.CVD_PROVIDER=cvd_provider
     cvd_symbols=set(scan_symbols[:int(_pub_settings['cvd'].get('scan_symbols_max',12))])
-    # PUBLIC: публичные funding/OI (без ключей). Ошибки не должны ронять скан.
+    # PUBLIC：公共资金/OI（无密钥）。错误不应破坏扫描。
     _dcfg=_pub_settings['deriv']; _now_ms=int(time.time()*1000); _t_deriv=time.time()
     deriv_feed=deriv_data.Feed(http_json)
     oi_syms=set(_dcfg['oi_symbols']) if _dcfg.get('enabled',True) else set()
@@ -501,7 +499,7 @@ def main():
         weak_setups,weak_diagnostics=weak_short_paper_candidates(sym,marketdata)
         fresh.extend(weak_setups)
         diagnostics.update(weak_diagnostics)
-        # PUBLIC: VP_SUPPORT_LONG_1H и OVERSOLD_HL_BREAK_LONG_1H (только paper, в Telegram не уходят)
+        # PUBLIC：VP_SUPPORT_LONG_1H 和 OVERSOLD_HL_BREAK_LONG_1H（仅纸质，请勿上 Telegram）
         newlong_setups,newlong_diagnostics=new_long_candidates(sym,marketdata)
         fresh.extend(newlong_setups)
         diagnostics.update(newlong_diagnostics)
@@ -578,7 +576,7 @@ def main():
     except Exception as e:
         print('rs_long: error ('+type(e).__name__+')')
     try:
-        # RESEARCH_PAPERS: 3 бумажные модели (свой журнал research_paper_log.json); в probe_candidates/Telegram НЕ попадают.
+        # RESEARCH_PAPERS：3个论文模型（自己的期刊research_paper_log.json）；它们不包含在probe_candidates/Telegram 中。
         _rpi=research_papers.scan(ROOT,marketdata,scan_symbols,int(time.time()*1000),_pub_settings['research_papers'],http_json,http_json)
         print(f"research_papers: status={_rpi.get('status')} symbols={_rpi.get('symbols')} grids={_rpi.get('grids')} boot={_rpi.get('boot')} new_bar={_rpi.get('new_bar')} entries={_rpi.get('entries')} open={_rpi.get('summary')} lsr_requests={_rpi.get('lsr_requests')} lsr_blocked={_rpi.get('lsr_blocked')} lsr_warm={_rpi.get('lsr_warm')} lsr_warm_error={_rpi.get('lsr_warm_error')} seconds={_rpi.get('seconds')} errors={_rpi.get('errors')}")
         print('research_papers skips: '+json.dumps(_rpi.get('skips'),ensure_ascii=False,sort_keys=True))
@@ -656,9 +654,9 @@ def main():
                                     'snapshot':rank.get('snapshot_date')})
             key='SYSTEM:CMC_RANK_EXPIRED:'+str(rank.get('snapshot_date'))
             if key not in state['notified']:
-                notifications.append((key,'⚠️ KASKAD SHORT 1H на паузе: архивный рейтинг CMC '
+                notifications.append((key,'⚠️ KASKAD SHORT 1H 暂停：已存档的 CMC 评级 '
                                       +str(rank.get('snapshot_date'))+
-                                      ' старше допустимых 10 суток. Новые PAPER сигналы без обновления рейтинга не выдаются.'))
+                                      ' 超过允许的 10 天。新纸信号如果不更新评级，则不会发布。'))
         elif not all((s,'1h') in marketdata for s in ('BTC',)) or not all((s,'4h') in marketdata for s in ('BTC','ETH')):
             strategy_checks.append({'strategy':'KASKAD_SHORT_1H','status':'UNVERIFIED_NATIVE_BINGX'})
         else:
@@ -681,11 +679,11 @@ def main():
                 t=datetime.fromtimestamp(k['bar_close_ms']/1000,timezone.utc).isoformat()
                 key=f"{k['symbol']}:1h:{k['rule']}:{k['bar_open_ms']}"
                 msg=(f"BINGX PAPER — KASKAD SHORT 1H\\n"
-                     f"{k['symbol']}USDT | свеча {t}\\n"
+                     f"{k['symbol']}USDT | K线 {t}\\n"
                      f"Close reference {k['signal_close_reference']}; SL {k['stop']}; TP {k['take']} (1.5R)\\n"
-                     f"CMC rank {k['cmc_snapshot']} | условный риск {qty['paper_risk_budget_usdt'] if qty else '-'} USDT\\n"
-                     "Вход только на следующей свече, цена/стоп требуют пересчёта. НЕ LIVE. "
-                     "Проверить свободный риск BTC/ETH/SOL и реальную ликвидность.")
+                     f"CMC rank {k['cmc_snapshot']} |条件风险 {qty['paper_risk_budget_usdt'] if qty else '-'} USDT\\n"
+                     "入场 只在下一个 K线, 价格/止损 要求重新计票。不现场。 "
+                     "检查 BTC/ETH/SOL 无风险和真实流动性。")
                 if key not in state['notified']:notifications.append((key,msg))
                 strategy_checks[-1]['candidate']={k0:v0 for k0,v0 in k.items()}
     except Exception as ex:
@@ -733,10 +731,10 @@ def main():
                 risk=paper_position(entry_ref,z['stop'],'LONG')
                 t=datetime.fromtimestamp(z['bar_close_ms']/1000,timezone.utc).isoformat()
                 msg=(f"BINGX PAPER RETEST — REVERSAL LONG 4H\\n"
-                     f"{a_sym}USDT | 4H закрытие {t}\\n"
-                     f"Цена закрытия {entry_ref}; ориентир SL {z['stop']}; TP {z['take']} (2R)\\n"
-                     f"Условный риск {risk['paper_risk_budget_usdt'] if risk else '-'} USDT. "
-                     "Нативный BingX ретест: PF 1.085, стресс PF 0.970, VALID отрицательный. Только PAPER, НЕ LIVE.")
+                     f"{a_sym}泰达币 | 4小时收盘 {t}\\n"
+                     f"收盘价 {entry_ref};地标SL {z['stop']}; TP {z['take']} (2R)\\n"
+                     f"条件风险 {risk['paper_risk_budget_usdt'] if risk else '-'} USDT. "
+                     "本机 BingX 重新测试：PF 1.085，压力 PF 0.970，有效为阴性。仅纸质，非现场。")
                 if k not in state['notified']: notifications.append((k,msg))
         except Exception as ex:
             strategy_checks.append({'strategy':'REVERSAL_LONG_4H_BINGX',
@@ -862,14 +860,14 @@ def main():
         if review_key in state['notified']:continue
         result=score['review_gate']
         msg=chr(10).join([
-            f'📊 PAPER 30 сделок · {model}',
-            f'Закрыто: {score["closed"]}, R(20 б.п.): {score["total_r_20bp"]}',
-            f'R(50 б.п.): {score["total_r_50bp"]}; PF(20): {score["pf_20bp"]}',
-            f'Просадка (закрытые сделки): {score["max_closed_dd_r_20bp"]}R',
-            f'Статус: {result}.',
-            'РЕАЛ НЕ ВКЛЮЧЁН. Нужны независимая проверка,',
-            'полный риск корзины, баланс, funding и отдельное решение.',
-            'Автоматический риск 2–4% запрещён.'
+            f'📊 纸质 30 笔交易 · {model}',
+            f'关闭： {score["closed"]}，R（20bp）： {score["total_r_20bp"]}',
+            f'R（50 bps）： {score["total_r_50bp"]}; PF(20): {score["pf_20bp"]}',
+            f'回撤 （已关闭交易）： {score["max_closed_dd_r_20bp"]}R',
+            f'状态： {result}.',
+            '不包括真实的。需要独立验证',
+            '全篮子风险、余额、资金和单独的解决方案。',
+            '禁止 2-4% 的自动风险。'
         ])
         notifications.append((review_key,msg))
 
@@ -881,17 +879,17 @@ def main():
         close_time=datetime.fromtimestamp(
             active[0]['signal_close_ms']/1000,timezone.utc).isoformat()
         lines=[f'🧪 BINGX PAPER 4H · {model}',
-               f'Завершённая свеча: {close_time}',
-               f'BTC режим: {active[0]["regime_at_signal"]}',
-               f'Найдено кандидатов: {len(active)}; реальные ордера ВЫКЛЮЧЕНЫ.']
+               f'完全的K线: {close_time}',
+               f'比特币模式： {active[0]["regime_at_signal"]}',
+               f'候选人发现： {len(active)};真实订单已关闭。']
         for z in active[:10]:
             lines.append(f'{z["symbol"]}USDT {z["side"]} | close {z["signal_close"]:.8g} | '
-                         f'ориентир SL {z["stop"]:.8g}; вход — next 4H open.')
+                         f'地标SL {z["stop"]:.8g}; 入场 — next 4H open.')
         if len(active)>10:
-            lines.append(f'Ещё {len(active)-10} в журнале GitHub.')
-        lines.append('Стоп/TP пересчитываются по открытию следующей свечи; '
-                     'для Turtle TP нет, выход по каналу. '
-                     'Только PAPER. Риск существующих BTC/ETH/TRX позиций неизвестен.')
+            lines.append(f'更多 {len(active)-10} 在 GitHub 杂志上。')
+        lines.append('止损/TP 在下一个开盘时重新计算 K线; '
+                     '海龟 TP 否， 出场 通过渠道。 '
+                     '仅纸质。现有 BTC/ETH/TRX 头寸的风险未知。')
         key=f'TOP_4H:{model}:{active[0]["signal_open_ms"]}'
         if key not in state['notified']:
             notifications.append((key,chr(10).join(lines)))
@@ -972,11 +970,11 @@ def main():
         if key not in state['notified']:
             msg='\\n'.join([
                 '🧪 SIX-ROLE COUNCIL · PAPER PASS',
-                f'Новых прошедших: {len(council_new_pass)}',
+                f'新的过去： {len(council_new_pass)}',
                 *[f"{z['symbol']} {z['strategy']} {z['side']}"
                   for z in council_new_pass[:4]],
-                'НЕ реальные ордера. Доходность не доказана.',
-                'Вход только в исходном будущем PAPER-журнале.'])
+                '不是真实的订单。盈利能力尚未得到证实。',
+                '入场 仅在最初的未来PAPER杂志中。'])
             notifications.append((key,msg))
     # Model-pilot is an isolated 1%/2%-total forward shadow portfolio.
     # Only new first-screened, registered raw entries may reserve capacity.
@@ -1048,14 +1046,14 @@ def main():
         key=trap_state['trades'][-1]['id']
         msg=chr(10).join([
             '🧪 BingX PAPER · NEARUSDT LONG LIMIT',
-            'Причина: первый пролив −10% за 72 часа',
-            f'Закрытие сигнала: {t}',
+            '原因：第一次泄漏 72 小时内 -10%',
+            f'闭幕式 信号: {t}',
             f'Buy-limit: {trap_setup["limit"]:.6g} USDT',
             f'Stop: {trap_setup["stop"]:.6g} | TP: {trap_setup["take"]:.6g} (1.5R)',
-            'Срок действия: 3 закрытые 1H свечи; далее отмена.',
-            f'Спред BingX (снимок): {trap_setup["spread_bps_at_signal"]} б.п.',
-            f'Качество стакана: {near_quality} — это не доказательство исполнения.',
-            'Только модель на бумаге: заявка на бирже НЕ размещена.'])
+            '有效期：3 关闭1H K线;然后取消。',
+            f'BingX 传播（快照）： {trap_setup["spread_bps_at_signal"]} 血压',
+            f'玻璃品质： {near_quality} - 这不是执行证明。',
+            '只是纸上的模型：尚未在交易所提出申请。'])
         if key not in state['notified']:
             notifications.append((key,msg))
     # Connect virtual touches to observed public book spread/depth where timestamps allow.
@@ -1110,7 +1108,7 @@ def main():
     # This is not a market signal. Persist success to state.json to avoid repetition.
     if os.getenv('TELEGRAM_BOT_TOKEN','').strip() and os.getenv('TELEGRAM_CHAT_ID','').strip() and not state.get('telegram_test_sent') and os.getenv('SIGNAL_SKIP_TELEGRAM_CONNECTION_TEST') != '1':
         try:
-            if telegram("✅ Signal 2.0: тест связи Telegram успешен. GitHub-сканер работает; это НЕ торговый сигнал."):
+            if telegram("✅ Signal 2.0：Telegram 通信测试成功。 GitHub 扫描仪正在运行；这不是 交易信号."):
                 state['telegram_test_sent']=True
                 telegram_test_sent_now=True
                 print("Telegram first-run test: sent")
@@ -1123,7 +1121,7 @@ def main():
     # PUBLIC VERSION: the original multi-model Telegram pipeline (profit signals, VWAP quotes,
     # watch digests, ...) is replaced by public_signals.prepare: allowlisted models only,
     # BTC-4H-regime and min-stop filters, position sizing and a daily loss guard.
-    # PUBLIC: READ-ONLY аккаунт BingX (только подписанные GET по allowlist; данные только в памяти, в лог — лишь статус)
+    # PUBLIC：只读 BingX 帐户（仅通过白名单签署 GET；数据仅在内存中，仅状态在日志中）
     _pub_s2=public_signals.load_settings(ROOT)
     _acct=bingx_account.snapshot(dict(_pub_s2['account'],watch_orders=bool((_pub_s2.get('position_watch') or {}).get('enabled',True)),peak_lookback_days=(int((_pub_s2.get('risk_stages') or {}).get('peak_lookback_days',30)) if (_pub_s2.get('risk_stages') or {}).get('enabled') else (int((_pub_s2.get('equity_tiers') or {}).get('peak_lookback_days',30)) if (_pub_s2.get('equity_tiers') or {}).get('enabled') else 0)),net_pnl_since=bool((_pub_s2.get('risk_stages') or {}).get('enabled'))),os.environ,int(time.time()*1000),report_days=public_signals.report_days_due(state,int(time.time()*1000),_pub_s2))
     public_signals.ACCOUNT=_acct
@@ -1132,7 +1130,7 @@ def main():
         ROOT,paper_state,lab_for_profit,state,marketdata,int(time.time()*1000),
         contracts_payload=contracts)
     try:
-        # Наблюдение за открытыми позициями (GET; алерты только в Telegram, ключи PRIVATE: не попадают в state; в лог — только счётчики)
+        # 监控未平仓头寸（GET；仅在 Telegram 中发出警报，私钥：不进入状态；日志中仅包含计数器）
         _pw_notes,_pw_info=position_watch.run(state,_acct,_pub_s2,http_json,os.environ,int(time.time()*1000),
                                               (state.get('public_signals') or {}).get('sent'))
         notifications.extend(_pw_notes)

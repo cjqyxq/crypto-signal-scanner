@@ -1,4 +1,4 @@
-"""t43 пирамидинг, t44 partial TP + БУ, режимы выхода, серия побед."""
+"""t43 金字塔，t44 部分 TP + 保本, 出场模式对比，连胜。"""
 import random
 import sys
 import unittest
@@ -27,7 +27,7 @@ class PartialBeTests(unittest.TestCase):
         bars = [b(0, 100, 101, 99.5, 100.5), b(1, 100.5, 102.2, 100.4, 102.0), b(2, 102.0, 102.1, 99.9, 100.0)]
         r = ex.simulate(trade(bars), bars, 'partial_be')
         self.assertGreater(r, 0.40)
-        self.assertLess(r, 0.50)                                   # 0.5×(~1R) + 0.5×(≈0 за вычетом комиссий)
+        self.assertLess(r, 0.50)                                   # 0.5×(~1R) + 0.5×(≈0减去佣金)
 
     def test_trigger_then_take(self):
         bars = [b(0, 100, 101, 99.5, 100.5), b(1, 100.5, 102.2, 100.4, 102.0), b(2, 102, 104.5, 101.9, 104.0)]
@@ -49,12 +49,12 @@ class PartialBeTests(unittest.TestCase):
         self.assertGreater(r, -1.3)
 
     def test_same_bar_stop_and_trigger_stop_wins_and_be_applies_next_bar(self):
-        bars = [b(0, 100, 102.5, 97.9, 99.0)]                      # и стоп, и +1R в одном баре — консервативно стоп
+        bars = [b(0, 100, 102.5, 97.9, 99.0)]                      # 和 止损, 并在一根柱内 +1R - 保守 止损
         self.assertLess(ex.simulate(trade(bars, reason='stop'), bars, 'partial_be'), -0.9)
-        # триггер на баре 1; на том же баре откат до БУ НЕ выбивает (стоп в БУ вступает со следующего бара)
+        # 在第 1 条上触发；在同一栏上回滚到 保本 不会击倒（止损在 保本 从下一个小节进入）
         bars = [b(0, 100, 100.6, 99.8, 100.4), b(1, 100.4, 102.2, 100.0, 101.0), b(2, 101.0, 101.2, 100.3, 100.9)]
         r = ex.simulate(trade(bars), bars, 'partial_be')
-        self.assertGreater(r, 0.45)                                # остаток закрыт по close последнего бара, а не по БУ
+        self.assertGreater(r, 0.45)                                # 余额在最后一根柱线收盘时关闭，而不是在 保本
 
     def test_short_symmetry(self):
         bars = [b(0, 100, 100.5, 99.0, 99.5), b(1, 99.5, 99.6, 97.8, 98.0), b(2, 98.0, 100.2, 97.9, 100.0)]
@@ -74,9 +74,9 @@ class PyramidSimTests(unittest.TestCase):
 
     def test_adds_plan_math_and_invariants(self):
         self.assertEqual(ex.adds_plan(1.0, 'full', None), [0.5, 0.5])          # 1×(1+1)=2 ≤ 2.5
-        self.assertEqual(ex.adds_plan(2.0, 'full', None), [0.25, 0.0])         # 2%: остаток 0.5% → 0.25 доли, второе — нет
-        self.assertEqual(ex.adds_plan(2.0, 'full', {'fit_to_cap': False}), [0.0, 0.0])     # строгий режим: пропуск
-        self.assertEqual(ex.adds_plan(1.0, 'ramp', None), [0.25, 0.0])         # ramp: лимит 1.25%
+        self.assertEqual(ex.adds_plan(2.0, 'full', None), [0.25, 0.0])         # 2%：剩余 0.5% → 0.25 股，第二 - 无
+        self.assertEqual(ex.adds_plan(2.0, 'full', {'fit_to_cap': False}), [0.0, 0.0])     # 严格模式：通过
+        self.assertEqual(ex.adds_plan(1.0, 'ramp', None), [0.25, 0.0])         # 斜坡：限制1.25%
         self.assertEqual(ex.adds_plan(0.5, 'ramp', None), [0.5, 0.5])
         rnd = random.Random(1)
         for _ in range(300):
@@ -85,7 +85,7 @@ class PyramidSimTests(unittest.TestCase):
                 cap = {'full': 2.5, 'ramp': 1.25}[stage]
                 f = ex.adds_plan(init, stage, None)
                 self.assertTrue(all(0 <= x <= 0.5 for x in f))
-                self.assertLessEqual(init * (1 + sum(f)), max(cap, init) + 1e-9)       # суммарный риск ≤ лимита (если начальный уже ниже)
+                self.assertLessEqual(init * (1 + sum(f)), max(cap, init) + 1e-9)       # 总风险 ≤ 限制（如果初始风险已经较低）
 
     def test_two_adds_then_take(self):
         tr = trade(self.PATH, take=112.0, net_r=5.9, reason='take')
@@ -96,18 +96,18 @@ class PyramidSimTests(unittest.TestCase):
         self.assertGreater(r2, rb)
 
     def test_stop_moves_to_plus_1r_after_add2(self):
-        path = self.PATH[:3] + [b(3, 104.3, 104.4, 101.9, 102.0)]               # после +2R откат до уровня +1R (102)
+        path = self.PATH[:3] + [b(3, 104.3, 104.4, 101.9, 102.0)]               # +2R 回滚至 +1R 级别后 (102)
         tr = trade(path, take=112.0, net_r=0.5, reason='stop')
         r = ex.simulate(tr, path, 'pyramiding', risk_pct=1.0, stage='full')
         self.assertGreater(r, 0.3)
-        self.assertLess(r, 0.6)                                                  # +1R(начальная) −0.5R(добавление 2) ≈ +0.5R
+        self.assertLess(r, 0.6)                                                  # +1R(初始) −0.5R(加 2) ≈ +0.5R
         self.assertGreater(r, 0)
 
     def test_open_risk_never_exceeds_initial(self):
-        # после добавления 1 стоп в БУ: начальная часть ≈ 0, теряется лишь риск добавления (0.5R) — меньше начального риска
+        # 添加1后 止损在 保本：初始部分≈0，仅损失添加的风险（0.5R）-小于初始风险
         path = [b(0, 100, 100.8, 99.9, 100.6), b(1, 100.6, 102.3, 100.5, 102.2), b(2, 102.2, 102.3, 99.0, 99.5)]
         r = ex.simulate(trade(path, take=112.0, net_r=-1.0, reason='stop'), path, 'pyramiding', risk_pct=1.0, stage='full')
-        self.assertGreater(r, -0.65)                                             # потеря ≈ риск добавления (0.5R), не больше начального
+        self.assertGreater(r, -0.65)                                             # 损失 ≈ 添加风险 (0.5R)，不超过初始风险
         self.assertLess(r, -0.35)
 
     def test_add2_not_planned_when_take_at_2r(self):
@@ -115,7 +115,7 @@ class PyramidSimTests(unittest.TestCase):
         r = ex.simulate(trade(path, take=104.0, reason='take'), path, 'pyramiding', risk_pct=1.0, stage='full')
         rb = ex.simulate(trade(path, take=104.0, reason='take'), path, 'partial_be')
         self.assertIsNotNone(r)
-        self.assertGreater(r, rb)                                                # add1 успевает до тейка
+        self.assertGreater(r, rb)                                                # add1 有时间 止盈
 
 
 def sized(risk_pct=1.0, deposit=1000.0, stop_pct=2.0, lev=10, grade='A', side='LONG'):
@@ -142,19 +142,19 @@ class PlanTests(unittest.TestCase):
         self.assertLessEqual(ps.open_risk_usd(parts, plan[1]['stop'], 1), sz['real_risk_usd'])
 
     def test_skip_when_risk_limit_leverage_or_take(self):
-        sz, s, stop = sized(risk_pct=2.5)                                       # лимит исчерпан сразу
+        sz, s, stop = sized(risk_pct=2.5)                                       # 立即达到限制
         r = {'symbol': 'XRP', 'side': 'LONG', 'reference_close': 100.0, 'stop': stop, 'take': 112.0, 'strategy': SHORT1, 'frame': '1h'}
         plan = ps.pyramid_plan(r, sz, s, 'full', 1000.0)
-        self.assertEqual([p['skip'] for p in plan], ['лимит суммарного риска'] * 2)
+        self.assertEqual([p['skip'] for p in plan], ['总风险限额'] * 2)
         sz, s, stop = sized(risk_pct=1.0)
-        plan = ps.pyramid_plan(dict(r, stop=stop), dict(sz), s, 'full', sz['notional'] / sz['leverage'])        # номинал у потолка плеча
-        self.assertEqual(plan[0]['skip'], 'потолок плеча/номинала')
+        plan = ps.pyramid_plan(dict(r, stop=stop), dict(sz), s, 'full', sz['notional'] / sz['leverage'])        # 天花板上的面额 杠杆
+        self.assertEqual(plan[0]['skip'], '天花板 杠杆/面值')
         plan = ps.pyramid_plan(dict(r, stop=stop, take=104.0), sz, s, 'full', 1000.0)
-        self.assertEqual(plan[1]['skip'], 'тейк раньше +2R')
+        self.assertEqual(plan[1]['skip'], '止盈 早期+2R')
 
     def test_liq_guard(self):
-        self.assertTrue(ps.liq_guard_ok([(1, 100.0)], 100.1, 1, 10, 0.005, 1.5))        # стоп в прибыли
-        self.assertFalse(ps.liq_guard_ok([(1, 100.0)], 90.5, 1, 10, 0.005, 1.5))        # стоп 9.5%: ликвидация 9.5% < 9.5+1.5
+        self.assertTrue(ps.liq_guard_ok([(1, 100.0)], 100.1, 1, 10, 0.005, 1.5))        # 止损 盈利中
+        self.assertFalse(ps.liq_guard_ok([(1, 100.0)], 90.5, 1, 10, 0.005, 1.5))        # 止损 9.5%: 强平 9.5% < 9.5+1.5
         self.assertTrue(ps.liq_guard_ok([(1, 100.0)], 97.0, 1, 10, 0.005, 1.5))
 
 
@@ -163,7 +163,7 @@ class ModeMessageTests(Base):
         r = row()
         (notes, rep), st = self.run_prepare([r], market=bars_for('DOGE', '1h', r['signal_open_ms'], vol_last=300.0))
         txt = self.sig(notes)[0][1]
-        self.assertIn('✂️ При 97 (1:1): закрыть 50%, стоп в БУ', txt)
+        self.assertIn('✂️ 达到 97 (+1R): 平掉 50%, 止损移至保本', txt)
         self.assertNotIn('➕', txt)
 
     def test_pyramiding_lines_only_for_A(self):
@@ -172,12 +172,12 @@ class ModeMessageTests(Base):
         (notes, rep), st = self.run_prepare([r], market=bars_for('DOGE', '1h', r['signal_open_ms'], vol_last=300.0), settings=s)
         txt = self.sig(notes)[0][1]
         self.assertIn('[A]', txt)
-        self.assertIn('➕ Добавление 1: при 97 (+1R) → стоп в БУ', txt)
-        self.assertIn('➕ Добавление 2:', txt)
-        self.assertIn('Тейк для всех частей — исходный', txt)
+        self.assertIn('➕ 加仓 1: 于 97 (+1R) → 止损移至保本', txt)
+        self.assertIn('➕ 加仓 2:', txt)
+        self.assertIn('止盈对所有仓位统一 — 使用原始值', txt)
         self.assertNotIn('✂️', txt)
         self.assertEqual(len(st['public_signals']['sent'][r['id']]['pyr_plan']), 2)
-        (notes, rep), st = self.run_prepare([r], settings=s)                        # грейд B: без добавлений
+        (notes, rep), st = self.run_prepare([r], settings=s)                        # 评级 B：无添加
         self.assertNotIn('➕', self.sig(notes)[0][1])
 
     def test_plain_mode_no_lines(self):
@@ -212,8 +212,8 @@ class AlertTests(Base):
         notes, st = self.run_alerts(self.sent(), self.mk([(101, 99.5), (102.3, 100.2)]))
         al = [n for n in notes if n[0] == 'PUBLIC_PBE:x']
         self.assertEqual(len(al), 1)
-        self.assertIn('достигнуто +1R (102)', al[0][1])
-        self.assertIn('стоп перенеси в БУ', al[0][1])
+        self.assertIn('已达 +1R (102)', al[0][1])
+        self.assertIn('止损移至保本', al[0][1])
         notes2, _ = self.run_alerts(st['public_signals']['sent']['x'], self.mk([(101, 99.5), (102.3, 100.2)]))
         self.assertEqual([n for n in notes2 if n[0].startswith('PUBLIC_PBE')], [])
 
@@ -228,21 +228,21 @@ class AlertTests(Base):
     def test_bingx_position_noted(self):
         import public_signals as p
         al = p.exit_alerts({'sent': {'x': self.sent()}}, self.mk([(101, 99.5), (102.5, 100.2)]), NOW, dict(ps.DEFAULTS), False, {'XRP'})
-        self.assertIn('позиция по этому символу открыта', al[0][1])
+        self.assertIn('BingX 上该币种已有持仓', al[0][1])
 
     def test_pyramiding_alerts_sequence_and_day_block(self):
         notes, st = self.run_alerts(self.sent(), self.mk([(101, 99.5), (102.5, 100.2)]), mode='pyramiding')
         a1 = [n for n in notes if n[0] == 'PUBLIC_PYR1:x']
         self.assertEqual(len(a1), 1)
-        self.assertIn('Можно добавить XRP LONG', a1[0][1])
-        self.assertIn('новый общий стоп БУ', a1[0][1])
+        self.assertIn('可加仓 XRP LONG', a1[0][1])
+        self.assertIn('统一止损移至保本', a1[0][1])
         self.assertEqual([n for n in notes if n[0] == 'PUBLIC_PYR2:x'], [])
         v = st['public_signals']['sent']['x']
         notes2, st2 = self.run_alerts(v, self.mk([(101, 99.5), (102.5, 100.2), (104.5, 102.4)]), mode='pyramiding')
         a2 = [n for n in notes2 if n[0] == 'PUBLIC_PYR2:x']
         self.assertEqual(len(a2), 1)
-        self.assertIn('новый общий стоп +1R', a2[0][1])
-        # блокировка защитой: дневной результат ≤ −2% → добавлений нет (флаг не ставится)
+        self.assertIn('统一止损移至+1R', a2[0][1])
+        # 阻塞 风控保护：每日结果≤−2%→无添加（未设置标志）
         blocked = ps.exit_alerts({'sent': {'x': self.sent()}}, self.mk([(101, 99.5), (102.5, 100.2)]), NOW,
                                  dict(ps.DEFAULTS, exit_mode='pyramiding'), True, set())
         self.assertEqual(blocked, [])
@@ -250,7 +250,7 @@ class AlertTests(Base):
 
     def test_skipped_plan_item_never_alerts(self):
         sent = self.sent()
-        sent['pyr_plan'][0]['skip'] = 'лимит суммарного риска'
+        sent['pyr_plan'][0]['skip'] = '总风险限额'
         notes, _ = self.run_alerts(sent, self.mk([(101, 99.5), (102.5, 100.2)]), mode='pyramiding')
         self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_PYR')], [])
 
@@ -273,7 +273,7 @@ class AccountingTests(unittest.TestCase):
         v = {'grade': 'B', 'risk_pct': 1.0}
         ps.account_modes(v, t, mk, dict(ps.DEFAULTS, exit_mode='pyramiding'))
         self.assertNotIn('r_pyr', v)
-        self.assertEqual(v['r'], v['r_plain'])                                  # не-A в режиме pyramiding = plain
+        self.assertEqual(v['r'], v['r_plain'])                                  # 金字塔中的非 A = 普通模式
 
     def test_modes_summary_for_weekly(self):
         sent = {str(i): {'status': 'closed', 'grade': 'A', 'r': 0.5, 'r_plain': -1.0 if i % 2 else 2.0, 'r_pbe': 0.4, 'r_pyr': 0.9}
@@ -282,13 +282,13 @@ class AccountingTests(unittest.TestCase):
         self.assertEqual(em['n'], 4)
         self.assertEqual(em['plain']['total_r'], 2.0)
         txt = ps.weekly_summary_text({'models': {}}, {'exit_modes': em})
-        self.assertIn('Режимы выхода', txt)
+        self.assertIn('出场模式对比', txt)
         self.assertIn('partial_be', txt)
         self.assertIn('pyramiding', txt)
         self.assertIsNone(ps.exit_modes_summary({'sent': {}, 'virtual': {}}))
 
 
-# ---------------- серия побед ----------------
+# ---------------- 连胜 ----------------
 def ser(*rs):
     return [(1000 + i, r, 'stop' if r < 0 else 'take') for i, r in enumerate(rs)]
 
@@ -299,17 +299,17 @@ class StreakTests(Base):
     def test_counting_rules(self):
         self.assertEqual(ps.win_streak(ser(1, 1, 1), self.CFG), 3)
         self.assertEqual(ps.win_streak(ser(-1, 1, 1), self.CFG), 2)
-        self.assertEqual(ps.win_streak(ser(1, 1, 1, -1), self.CFG), 0)                    # убыток сбрасывает
+        self.assertEqual(ps.win_streak(ser(1, 1, 1, -1), self.CFG), 0)                    # 损失重置
         self.assertEqual(ps.win_streak(ser(1, 1, -0.4), self.CFG), 0)
         s = ser(1, 1, 1) + [(2000, 0.03, 'time_exit'), (2001, -0.05, 'timeout')]
-        self.assertEqual(ps.win_streak(s, self.CFG), 3)                                    # выход по времени ≈0 не продлевает и не сбрасывает
+        self.assertEqual(ps.win_streak(s, self.CFG), 3)                                    # 出场 在时间 ≈0 时不延长或重置
         self.assertEqual(ps.win_streak(ser(1, 1) + [(2000, 0.03, 'time_exit')], self.CFG), 2)
         self.assertEqual(ps.win_streak(ser(1, 1, 1) + [(3000, -0.2, 'stop')], self.CFG), 0)
 
     def test_boost_values_and_hard_cap(self):
         c = self.CFG
         self.assertEqual(ps.boosted_risk(1.0, c), 1.5)
-        self.assertEqual(ps.boosted_risk(2.0, c), 2.5)                                     # 2×1.5=3 → кап 2.5
+        self.assertEqual(ps.boosted_risk(2.0, c), 2.5)                                     # 2×1.5=3 → 上限 2.5
         self.assertAlmostEqual(ps.boosted_risk(1.5, c), 2.25)
         self.assertEqual(ps.boosted_risk(5.0, c), 2.5)
 
@@ -334,34 +334,34 @@ class StreakTests(Base):
         st = {'notified': {}, 'public_signals': {'sent': self.wins(3)}}
         (notes, _), st = self.run_prepare([r], state=st, settings=self.boost_settings())
         txt = self.sig(notes)[0][1]
-        self.assertIn('Серия 3✅ → риск 2.5%', txt)                                        # full: 2% × 1.5 → кап 2.5%
+        self.assertIn('连胜 3✅ → 风险 2.5%', txt)                                        # 全额：2%×1.5→封顶2.5%
         self.assertEqual(st['public_signals']['sent'][r['id']]['streak'], 3)
-        sent = self.wins(3, last_r=-1.0)                                                   # последний — убыток
+        sent = self.wins(3, last_r=-1.0)                                                   # 最后一个是损失
         (notes, _), st = self.run_prepare([row(rid='n2')], state={'notified': {}, 'public_signals': {'sent': sent}},
                                           settings=self.boost_settings())
-        self.assertNotIn('Серия', self.sig(notes)[0][1])
+        self.assertNotIn('连胜', self.sig(notes)[0][1])
         (notes, _), st = self.run_prepare([row(rid='n3')], state={'notified': {}, 'public_signals': {'sent': self.wins(2)}},
                                           settings=self.boost_settings())
-        self.assertNotIn('Серия', self.sig(notes)[0][1])
+        self.assertNotIn('连胜', self.sig(notes)[0][1])
 
     def test_ramp_boost_1_to_1_5(self):
         ramp = dict(S['risk_ramp'], force_stage='ramp')
         (notes, _), st = self.run_prepare([row()], state={'notified': {}, 'public_signals': {'sent': self.wins(3)}},
                                           settings=self.boost_settings(risk_ramp=ramp))
-        self.assertIn('Серия 3✅ → риск 1.5%', self.sig(notes)[0][1])
+        self.assertIn('连胜 3✅ → 风险 1.5%', self.sig(notes)[0][1])
 
     def test_protection_overrides_boost(self):
-        # дневной убыток ≈ −2% (одна закрытая сегодня потеря 1R при 2%)
+        # 每日损失 ≈ −2%（今天平仓的一笔损失为 1R，损失率为 2%）
         day0 = NOW // DAY * DAY
         sent = self.wins(3)
         sent['today'] = {'ts': day0 + H, 'strategy': SHORT1, 'symbol': 'BBB', 'status': 'closed', 'risk_pct': 2.0, 'r': -1.0,
                          'closed_ms': day0 + 2 * H, 'exit_reason': 'stop'}
         for k, v in sent.items():
             if k != 'today':
-                v['closed_ms'] = day0 - H - int(k[1:]) * 1000                              # три победы до сегодняшнего убытка
+                v['closed_ms'] = day0 - H - int(k[1:]) * 1000                              # 今天输球之前三场胜利
         (notes, _), st = self.run_prepare([row()], state={'notified': {}, 'public_signals': {'sent': sent}},
                                           settings=self.boost_settings())
-        self.assertNotIn('Серия', self.sig(notes)[0][1]) if self.sig(notes) else None
+        self.assertNotIn('连胜', self.sig(notes)[0][1]) if self.sig(notes) else None
         info = ps.streak_info({'sent': self.wins(3)}, None, dict(ps.DEFAULTS), NOW, -2.5, None, False)
         self.assertFalse(info['active'])
         info = ps.streak_info({'sent': self.wins(3)}, None, dict(ps.DEFAULTS), NOW, -1.0, 'REDUCE', False)

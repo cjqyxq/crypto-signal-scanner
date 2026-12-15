@@ -37,7 +37,7 @@ class FundingTests(unittest.TestCase):
         self.assertEqual(dd.funding_pass('SHORT', -0.001, c), 'FAIL')
         self.assertEqual(dd.funding_pass('SHORT', 0.0, c), 'PASS')
         self.assertEqual(dd.funding_pass('SHORT', None, c), 'NA')
-        c2 = dict(c, long_max_annualized_pct=10)            # 0.02%/8h = 21.9% годовых
+        c2 = dict(c, long_max_annualized_pct=10)            # 0.02%/8h = 每年 21.9%
         self.assertEqual(dd.funding_pass('LONG', 0.02, c2), 'FAIL')
         self.assertEqual(dd.funding_pass('LONG', 0.02, dict(c, enabled=False)), 'NA')
 
@@ -64,7 +64,7 @@ class FundingTests(unittest.TestCase):
         self.assertEqual(summ['funding_all']['FAIL']['n'], 1)
         self.assertEqual(summ['funding_all']['—']['n'], 1)
         txt = ps.weekly_summary_text({'models': {}}, summ)
-        self.assertIn('Funding-фильтр', txt)
+        self.assertIn('资金费率过滤', txt)
 
 
 class TickerTests(unittest.TestCase):
@@ -81,7 +81,7 @@ class MomentumTests(unittest.TestCase):
         s = ml.score(closes)
         self.assertGreater(s, 0)
         self.assertIsNone(ml.score(closes[:50]))
-        # последний день пропускается: скачок в последней свече не меняет score
+        # 跳过最后一天：跳到最后一天 K线 不改变分数
         spike = closes[:-1] + [closes[-1] * 3]
         self.assertAlmostEqual(ml.score(spike), s)
 
@@ -113,7 +113,7 @@ class MomentumTests(unittest.TestCase):
                                             for s in syms]}
             calls['n'] += 1
             i = int(params['symbol'][1:3])
-            g = 1 + (i - 6) / 1000               # C11 растёт быстрее всех, C00 падает
+            g = 1 + (i - 6) / 1000               # C11增长最快，C00下降
             rows = [{'time': today0 - k * DAY, 'close': str(100 * g ** (70 - k))} for k in range(0, 70)]
             return {'code': 0, 'data': rows}
         fetch.calls = calls
@@ -131,14 +131,14 @@ class MomentumTests(unittest.TestCase):
         m = st['momentum_ls']
         self.assertEqual(set(m['longs']), {f'C{i:02d}' for i in range(7, 12)})
         self.assertEqual(set(m['shorts']), {f'C{i:02d}' for i in range(0, 5)})
-        self.assertAlmostEqual(m['fees_paid'], 100 * 0.0005, places=6)       # только комиссия открытия, 0.05%
+        self.assertAlmostEqual(m['fees_paid'], 100 * 0.0005, places=6)       # 仅需开仓佣金，0.05%
         self.assertAlmostEqual(m['equity'], 100 - 0.05, places=6)
-        # внутри того же 5-дневного окна новый ребаланс не делается и свечи не грузятся
+        # 在同一个 5 天窗口内，没有进行新的重新平衡，并且 K线 不加载
         n_before = feed.fetch.calls['n']
         r2 = ml.update(st, feed.fetch, dd.Feed(feed.fetch), now + DAY, cfg, sleep=lambda s: None)
         self.assertEqual(r2['status'], 'MARK_TO_MARKET')
         self.assertEqual(feed.fetch.calls['n'], n_before)
-        # через 5 суток — ребаланс, комиссия закрытия + открытия
+        # 5 天后 - 重新平衡、平仓+开仓佣金
         r3 = ml.update(st, feed.fetch, dd.Feed(feed.fetch), now + 5 * DAY, cfg, sleep=lambda s: None)
         self.assertEqual(r3['status'], 'REBALANCED')
         self.assertEqual(st['momentum_ls']['rebalances'], 2)
@@ -146,7 +146,7 @@ class MomentumTests(unittest.TestCase):
 
     def test_wide_universe_not_top_n_and_resume_after_budget_cut(self):
         syms, tickers = self._world(n=80)
-        # объёмы ниже порога исключаются, всё остальное (не только топ-N) входит во вселенную
+        # 低于阈值的交易量被排除，其他一切（不仅是前 N 个） 入场 到宇宙
         for r in tickers['data']:
             r['quoteVolume'] = '5000000'
         tickers['data'][-1]['quoteVolume'] = '10'
@@ -156,16 +156,16 @@ class MomentumTests(unittest.TestCase):
         cfg = {'enabled': True, 'rebalance_days': 5, 'min_quote_volume_usd': 1e6, 'pace_s': 0, 'workers': 4,
                'n_long': 5, 'n_short': 5}
         st = {}
-        r = ml.update(st, fetch, feed, now, dict(cfg, time_budget_s=-1))           # бюджет исчерпан до первой пачки
+        r = ml.update(st, fetch, feed, now, dict(cfg, time_budget_s=-1))           # 在第一包之前预算就用完了
         self.assertEqual(r['status'], 'REBALANCE_PARTIAL')
         self.assertEqual(fetch.calls['n'], 0)
-        self.assertNotIn('retry_after_ms', st['momentum_ls'])                       # продолжение — со следующего запуска
-        # прогресс кэшируется: симулируем частичный прогресс и убеждаемся, что дозагружается только остаток
+        self.assertNotIn('retry_after_ms', st['momentum_ls'])                       # 延续 - 从下一次发布开始
+        # 进度被缓存：我们模拟部分进度并确保仅下载剩余部分
         st['momentum_ls']['pending'] = {'today0': now // DAY * DAY, 'scores': {s: 0.01 for s in syms[:30]},
                                         'tried': syms[:30]}
         r = ml.update(st, fetch, dd.Feed(fetch), now + 15 * 60_000, dict(cfg, time_budget_s=100))
         self.assertEqual(r['status'], 'REBALANCED')
-        self.assertEqual(fetch.calls['n'], 79 - 30)                                 # 79 выше порога, 30 уже в кэше
+        self.assertEqual(fetch.calls['n'], 79 - 30)                                 # 79 个以上阈值，30 个已在缓存中
         self.assertEqual(st['momentum_ls']['universe_n'], 79)
         self.assertNotIn('pending', st['momentum_ls'])
 
@@ -184,7 +184,7 @@ class MomentumTests(unittest.TestCase):
             def funding(self): return {'L': {'pct8h': 0.1}, 'S': {'pct8h': 0.1}}
         cfg = {'enabled': True, 'rebalance_days': 5, 'start_equity': 100.0}
         ml.update(st, None, F(), now, cfg)
-        # лонг платит 0.05, шорт получает 0.05 -> funding нетто 0; PnL: +5 +5
+        # 多单(LONG) 支付0.05， 空单(SHORT) 收到 0.05 -> 资金净额 0；盈亏：+5+5
         self.assertAlmostEqual(m['funding_net'], 0.0, places=9)
         self.assertAlmostEqual(m['last_equity'], 110.0, places=3)
 
@@ -261,7 +261,7 @@ class RealOiTests(unittest.TestCase):
         last = h[-1]
         if direction == 'down':
             last.update(o=100.0, c=99.0, l=98.9, v=400.0)
-        else:                      # новый хай + аптренд
+        else:                      # 新高+上升趋势
             for i, b in enumerate(h):
                 p = 80 + i * 0.2
                 b.update(o=p, c=p, h=p * 1.001, l=p * 0.999)
@@ -334,18 +334,18 @@ class BreakoutTests(unittest.TestCase):
         self.assertLess(c[0]['take'], c[0]['reference_close'])
 
     def test_filters(self):
-        m = self._bars('LONG', vol=120.0)                                  # объём < 1.5x
+        m = self._bars('LONG', vol=120.0)                                  # 体积 < 1.5 倍
         self.assertEqual(dm.breakout_oi('AAA', m, self._series(m, 3.0), self.CFG)[0], [])
         m = self._bars('LONG')
         self.assertEqual(dm.breakout_oi('AAA', m, self._series(m, 1.0), self.CFG)[0], [])   # OI < 2%
-        c, st = dm.breakout_oi('AAA', m, {}, self.CFG)                                       # нет OI
+        c, st = dm.breakout_oi('AAA', m, {}, self.CFG)                                       # 无成骨不全
         self.assertEqual((c, st[dm.BREAKOUT]), ([], 'OI_SAMPLES_MISSING'))
         f = hour_bars(60, step=self.H4)
-        self.assertEqual(dm.breakout_oi('AAA', {('AAA', '4h'): f}, {}, self.CFG)[0], [])     # нет пробоя
+        self.assertEqual(dm.breakout_oi('AAA', {('AAA', '4h'): f}, {}, self.CFG)[0], [])     # 没有故障
 
     def test_oi_change_over_any_of_1_to_3_bars(self):
         m = self._bars('LONG')
-        # за 1 бар +0.5%, за 2 бара +3% -> проходит
+        # 1 条 +0.5%，2 条 +3% -> 通过
         b = m[('AAA', '4h')][-1]; tc = b['t'] + self.H4
         ser = {'AAA': [[tc - 2 * self.H4, 1000.0], [tc - self.H4, 1025.0], [tc + 60_000, 1030.0]]}
         self.assertEqual(len(dm.breakout_oi('AAA', m, ser, self.CFG)[0]), 1)

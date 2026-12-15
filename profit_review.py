@@ -53,17 +53,17 @@ def write(root, latest, lab):
                 automatic_live_activation=False,variants_overlap=True,
                 selection_bias='Selected after positive results; 15 closes is preliminary review',
                 historical_reference_excluded_from_progress=True)
-    lines=['ПРОВЕРКА ПОЛОЖИТЕЛЬНЫХ PAPER-ВАРИАНТОВ ДО 15 ЗАКРЫТИЙ',
-           'Отчёт сканера: '+str(report['source_scan']),
-           'Положительный результат при включении в список. Убыточные варианты остаются в отчёте.',
-           '15 закрытий — предварительный разбор. У вариантов бывают общие сделки.', '']
+    lines=['检查阳性论文选项最多 15 次关闭',
+           '扫描仪报告： '+str(report['source_scan']),
+           '包含在列表中时结果为阳性。报告中仍保留无利可图的期权。',
+           '15 次关闭 - 初步分析。期权有共同的交易。', '']
     for row in rows:
         lines.append(f"{row['source']} / {row['model']} | {row.get('closed','?')}/15 | "
-                     f"R {row.get('net_r','?')} | осталось {row.get('remaining','?')} | {row['status']}")
-    lines+=['','active — действующая исследовательская выборка; selection — варианты отбора портфеля;',
-            'experiments — новые эксперименты; top_trader — отдельный журнал стратегий;',
-            'all_main — историческая справка, исключена из подсчёта прогресса.',
-            'Периоды, цели и моделирование издержек различаются между источниками.']
+                     f"R {row.get('net_r','?')} |左 {row.get('remaining','?')} | {row['status']}")
+    lines+=['','活跃的——当前的研究样本；选择——投资组合选择选项；',
+            '实验——新实验； top_trader - 一个单独的策略日志；',
+            'all_main — 历史信息，不包括在进度计算中。',
+            '周期、目标和成本模型因来源而异。']
     for name,data in (('profit_review_watchlist.json',registry),('profit_review_latest.json',report)):
         dest=root/name
         tmp=dest.with_suffix('.tmp')

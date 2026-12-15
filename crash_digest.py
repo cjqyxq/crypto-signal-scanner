@@ -72,12 +72,12 @@ def _summary(symbol,observations,level,quality):
         for w in ev.get('windows',[]):
             h=int(w['hours'])
             windows[h]=max(windows.get(h,0),int(w['threshold_pct']))
-    span='/'.join(str(h)+'ч' for h in sorted(windows)) or '?'
+    span='/'.join(str(h)+'h' for h in sorted(windows)) or '?'
     q=quality['quote_volume_24h_usdt']
     notional=(f'${q/1_000_000:.1f}M' if q>=1_000_000 else
               f'${q/1_000:.0f}K')
-    return (f'{symbol} −{level}% ({span}) · оборот {notional}/24ч'
-            f' · спред {quality["spread_bps"]:.0f} б.п.')
+    return (f'{symbol} −{level}% ({span}) · 24h 成交额 {notional}'
+            f' · 点差 {quality["spread_bps"]:.0f} bp')
 
 
 def prepare(events_by_symbol,state,now_ms,tickers,
@@ -134,12 +134,12 @@ def prepare(events_by_symbol,state,now_ms,tickers,
         return None,status
     rows=sorted(pending.items(),key=lambda p:(-p[1]['level'],p[0]))
     shown=rows[:MAX_LINES]
-    lines=[f'⚠️ BingX WATCH — обвалы: {len(rows)} монет',
-           'Ликвидность: ≥500K USDT/24ч, спред ≤60 б.п.']
+    lines=[f'⚠️ BingX 行情异动监控（WATCH）： {len(rows)} 个币种',
+           '流动性要求：≥500K USDT/24h，点差 ≤60 bp。']
     lines += ['• '+row['line'] for _,row in shown]
     if len(rows)>len(shown):
-        lines.append(f'Ещё {len(rows)-len(shown)} монет — в журнале сканера.')
-    lines.append('Только WATCH. НЕ сигнал на SHORT или LONG.')
+        lines.append(f'另有 {len(rows)-len(shown)} 个 — 见扫描器日志。')
+    lines.append('仅供观察。不构成做多或做空信号。')
     status['status']='DIGEST_READY'
     status['telegram_watch_messages_planned']=1
     status['digest_included']=len(rows)

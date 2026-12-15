@@ -1,5 +1,5 @@
-"""PUMP_FADE_SHORT_15M_1H переведена в live как модель низкого приоритета (12.12.2026): риск ≤ 1% даже на этапах 1/2,
-плечо ≤ 5×, все обычные фильтры live; алерт «Кандидат на повышение» для неё больше не срабатывает."""
+"""PUMP_FADE_SHORT_15M_1H 转为低模 优先 (12/12/2026)：即使在 1/2 阶段，风险也≤ 1%，
+杠杆 ≤5×，均正常 过滤 生活； “晋升候选人”警报对她不再起作用。"""
 import io
 import tempfile
 import unittest
@@ -50,7 +50,7 @@ class LiveListTests(unittest.TestCase):
         self.assertIn(PUMP, s['risk_ramp']['exempt_low_priority_models'])
         self.assertEqual(s['low_priority_models']['ROLLING_VWAP_REV_SHORT_15M'], 0.5)
         self.assertEqual(s['low_priority_models']['WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER'], 1.0)
-        self.assertIn('RS_LONG_VS_BTC_DOWN_1H', s['paper_only_models'])          # остальные paper-модели не тронуты
+        self.assertIn('RS_LONG_VS_BTC_DOWN_1H', s['paper_only_models'])          # 其余纸模型未受影响
 
 
 class RiskLeverageTests(unittest.TestCase):
@@ -61,8 +61,8 @@ class RiskLeverageTests(unittest.TestCase):
             s_ = sigs(notes)
             self.assertEqual(len(s_), 1, g)
             self.assertIn('(1.00%)', s_[0][1])
-            self.assertIn('Плечо 5×', s_[0][1])
-            self.assertNotIn('Плечо 10×', s_[0][1])
+            self.assertIn('杠杆 5×', s_[0][1])
+            self.assertNotIn('杠杆 10×', s_[0][1])
             self.assertLessEqual(st['public_signals']['sent'][prow()['id']]['risk_pct'], 1.0 + 1e-9)
 
     def test_stage2_still_1pct(self):
@@ -70,8 +70,8 @@ class RiskLeverageTests(unittest.TestCase):
             (notes, rep), st = prep([prow('1h')], acct(equity=100.0, closed_trades=12, peak_equity=100.0, net_pnl_since=5.0))
         s_ = sigs(notes)
         self.assertEqual(len(s_), 1)
-        self.assertIn('(1.00%)', s_[0][1])                        # низкий приоритет ≤ 1% на любом этапе
-        self.assertIn('Плечо 5×', s_[0][1])
+        self.assertIn('(1.00%)', s_[0][1])                        # 低 优先 任何阶段≤1%
+        self.assertIn('杠杆 5×', s_[0][1])
 
     def test_streak_bonus_does_not_raise_above_1pct(self):
         s = dict(S, streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=True))
@@ -82,14 +82,14 @@ class RiskLeverageTests(unittest.TestCase):
     def test_live_filters_apply(self):
         with grade('A'):
             (notes, rep), st = prep([prow()], acct(equity=100.0, closed_trades=3), regime='UNKNOWN')
-        self.assertEqual(sigs(notes), [])                                          # шорт при BTC 4H UNKNOWN блокируется
+        self.assertEqual(sigs(notes), [])                                          # 空单(SHORT) 当 BTC 4H UNKNOWN 被封锁时
         self.assertTrue(any('BTC_4H_UNKNOWN_SHORT' in x['reason'] for x in rep.get('skips_this_run', [])))
         with grade('A'):
             (notes, rep), st = prep([prow(stop=101.0)], acct(equity=100.0, closed_trades=3))
-        self.assertEqual(sigs(notes), [])                                          # стоп 1% < минимальных 2%
+        self.assertEqual(sigs(notes), [])                                          # 止损 1% < 最低 2%
         with grade('C'):
             (notes, rep), st = prep([prow()], acct(equity=100.0, closed_trades=3), settings=dict(S, only_a_signals=True))
-        self.assertEqual(sigs(notes), [])                                          # грейд C не отправляется
+        self.assertEqual(sigs(notes), [])                                          # 评级 C 未发送
 
     def test_low_priority_daily_slot_limit(self):
         rows = [prow(symbol=s, rid=f'r{i}') for i, s in enumerate(('AAA', 'BBB', 'CCC'))]

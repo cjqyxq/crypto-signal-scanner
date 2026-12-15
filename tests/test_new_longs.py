@@ -1,4 +1,4 @@
-"""Paper-only лонги VP_SUPPORT_LONG_1H и OVERSOLD_HL_BREAK_LONG_1H на синтетических свечах."""
+"""Paper-only 多单(LONG) 合成的 VP_SUPPORT_LONG_1H 和 OVERSOLD_HL_BREAK_LONG_1H K线."""
 import unittest
 
 import new_longs as nl
@@ -14,7 +14,7 @@ def mk(t, o, h, l, c, v=100.0):
 
 
 def vp_bars(last_vol=300.0, last_low=96.0):
-    """8 суток 1h: цена и объём сосредоточены у 100 (профиль), сегодня цена выше, последняя свеча прокалывает уровень."""
+    """8天1h：价格和成交量集中在100（剖面），今天价格较高，最后 K线 刺穿水平。"""
     today = NOW // DAY * DAY
     last_t = today + 9 * H
     bars, t = [], today - 7 * DAY
@@ -62,7 +62,7 @@ class VpSupportTests(unittest.TestCase):
         risk = z['reference_close'] - z['stop']
         self.assertGreaterEqual(risk / z['reference_close'], 0.02)
         self.assertAlmostEqual(z['take'] - z['reference_close'], 2 * risk)           # RR 2
-        self.assertLess(z['stop'], 96.0)                                              # ниже прокола и уровня
+        self.assertLess(z['stop'], 96.0)                                              # 低于穿孔和水平
         self.assertIn('vp_level', z)
 
     def test_needs_volume_1_3x(self):
@@ -86,7 +86,7 @@ class OversoldTests(unittest.TestCase):
         ev = z['oversold_evidence']
         self.assertGreater(ev['higher_low'], ev['oversold_low'])
         self.assertGreater(z['reference_close'], ev['swing_high'])
-        self.assertLess(z['stop'], ev['higher_low'])                                  # стоп под higher low
+        self.assertLess(z['stop'], ev['higher_low'])                                  # 止损 下高下低
         risk = z['reference_close'] - z['stop']
         self.assertGreaterEqual(risk / z['reference_close'], 0.02)
         self.assertAlmostEqual(z['take'] - z['reference_close'], 2 * risk)

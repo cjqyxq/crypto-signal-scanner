@@ -1,9 +1,9 @@
-"""NEWS_IMPULSE_15M — paper-only модель «импульс + первый откат» (обе стороны). Telegram не уходит, лимит стопа ≥2% НЕ применяется
-(реальный стоп% пишется в journal/stop_pct).
-Импульс: 15m-свеча с |доходностью| >= порога (мажоры 2% / альты 4%, настраивается; либо тело >= atr_mult×ATR14 и |доходность| >= min_abs),
-объём >= vol_ratio × среднее 20 предыдущих баров, OI растёт, если ряд OI есть (иначе OI не требуется и это пишется в oi_known=false).
-Вход: ПЕРВЫЙ откат на 38–50% свечи импульса в течение 1–4 баров после неё, по направлению импульса (журнал входит по open следующего бара).
-Стоп: за низом (LONG) / верхом (SHORT) импульсной свечи (stop_mode='low') либо за её серединой (stop_mode='mid'); RR 2; выход по времени 8 баров."""
+"""NEWS_IMPULSE_15M — 仅纸质的“脉冲 + 首次回调”模型（双方）。 Telegram 不会消失，限制 止损 ≥2% 不适用
+（真实的 止损% 写入journal/stop_pct）。
+脉冲：15m-K线 与|盈利能力| >= 阈值（主要 2% / 中音 4%，可配置；或 body >= atr_mult×ATR14 且 |yield| >= min_abs），
+成交量 >= vol_ratio × 前 20 个柱的平均值，如果存在一系列 OI，则 OI 会增长（否则不需要 OI，写为 oi_known=false）。
+入场：首次回调 38-50% K线 其后 1-4 个小节内的脉冲，沿脉冲方向（log 入场 到下一个柱的开盘价）。
+止损：位于底部（长）/顶部（短）脉冲之后 K线 (stop_mode='low') 或超出其中间 (stop_mode='mid'); RR 2； 出场 到了8小节。"""
 NAME = 'NEWS_IMPULSE_15M'
 STEP = 900_000
 MAJORS = frozenset({'BTC', 'ETH', 'SOL', 'BNB', 'XRP'})
@@ -28,7 +28,7 @@ def _oi_change(rows, t0, t1):
 
 
 def candidates(symbol, market, series, cfg=None):
-    """-> (список кандидатов, статус). Кандидат — dict в формате paper_journal.register (source BingX, frame 15m)."""
+    """->（候选人名单、状态）。候选 - paper_journal.register 格式的字典（来源 BingX，帧 15m）。"""
     c = dict(DEFAULT, **(cfg or {}))
     status = {NAME: 'DATA_MISSING'}
     if not c.get('enabled', True):
@@ -39,7 +39,7 @@ def candidates(symbol, market, series, cfg=None):
     status[NAME] = 'CHECKED_NO_SIGNAL'
     P = bars[-1]
     thr = float(c['majors_pct'] if symbol in MAJORS else c['alts_pct'])
-    for k in range(1, int(c['max_pullback_bars']) + 1):       # k = число баров от импульса до откатного бара (включительно)
+    for k in range(1, int(c['max_pullback_bars']) + 1):       # k = 从推动柱到回撤柱的柱数（含）
         idx = len(bars) - 1 - k
         if idx < 22:
             break
@@ -59,13 +59,13 @@ def candidates(symbol, market, series, cfg=None):
         rng = I['h'] - I['l']
         if rng <= 0:
             continue
-        # глубина отката каждого бара после импульса: LONG — от high импульса вниз, SHORT — от low вверх
+        # 脉冲后每根柱线的回滚深度： LONG - 从高点向下脉冲，SHORT - 从低点向上
         def depth(b):
             return (I['h'] - b['l']) / rng if long_ else (b['h'] - I['l']) / rng
         after = bars[idx + 1:]
         depths = [depth(b) for b in after]
         first = next((i for i, d in enumerate(depths) if d >= float(c['min_retrace'])), None)
-        if first is None or first != len(after) - 1:           # откат должен случиться именно на последнем закрытом баре (первый откат)
+        if first is None or first != len(after) - 1:           # 回滚应该恰好发生在最后一个关闭的柱上（第一次回滚）
             continue
         if depths[-1] > float(c['max_retrace']):
             status[NAME] = 'PULLBACK_TOO_DEEP'

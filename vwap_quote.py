@@ -100,6 +100,6 @@ def alerts(doc, notified, now):
         if row['decision']!='ENTERED' or key in notified:
             continue
         if 0 <= now-row['book']['observed_ms'] <= 120000:
-            yield key, (f"🧪 Бумажный вход · {row['symbol']} SHORT · 15 мин\n"
-                        f"Модельный вход {row['entry']:.8g} · стоп {row['stop']:.8g} · тейк {row['entry_take']:.8g}\n"
-                        "Стакан проверен для 100 USDT. План 1:1 с комиссией и проскальзыванием. Funding не учтён.")
+            yield key, (f"🧪 纸 入场 · {row['symbol']} 简短 · 15 分钟\n"
+                        f"型号 入场 {row['entry']:.8g} · 止损 {row['stop']:.8g} · 止盈 {row['entry_take']:.8g}\n"
+                        "该玻璃经验证价值 100 USDT。 1:1 计划，含佣金和滑点。不考虑资金。")

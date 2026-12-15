@@ -10,12 +10,12 @@ def prepare(setups,max_lines=8):
     keys=sorted(f"{z['symbol']}:{z['frame']}:{z['strategy']}:{z['signal_open_ms']}"
                 for z in setups)
     identifier='PAPER_BATCH:'+hashlib.sha256('|'.join(keys).encode()).hexdigest()[:20]
-    lines=[f"🧪 BingX: {len(setups)} новых PAPER-кандидатов"]
+    lines=[f"🧪 BingX：{len(setups)} 个新的模拟盘候选"]
     for z in setups[:max_lines]:
         direction='↑' if z['side']=='LONG' else '↓'
         lines.append(f"• {z['symbol']} {direction} {z['frame']}: {z['strategy']}")
     if len(setups)>max_lines:
-        lines.append(f"Ещё {len(setups)-max_lines} в paper_log.json")
-    lines.append("Только виртуальные сделки. Вход — на будущей свече после обнаружения.")
-    lines.append("НЕ подтверждённая прибыльность. Реальные ордера выключены.")
+        lines.append(f"另有 {len(setups)-max_lines} 个见 paper_log.json")
+    lines.append("仅为虚拟模拟交易。入场基于发现信号后的下一根K线。")
+    lines.append("盈利能力尚未验证。真实下单功能已禁用。")
     return identifier,'\n'.join(lines)

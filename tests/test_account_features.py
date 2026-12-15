@@ -1,4 +1,4 @@
-"""Ручные сделки в разгоне/серии/защите, комиссии в размере позиции, наблюдение за открытыми позициями (без утечек данных счёта)."""
+"""手动交易 起步期/连胜/风控保护、仓位大小的佣金、未平仓头寸的监控（无账户数据泄露）。"""
 import io
 import json
 import unittest
@@ -18,14 +18,14 @@ def tr(pnl, exit_t, r=None, closed=True):
     return {'sym': 'BTC', 'side': 'SHORT', 'closed': closed, 'exit_t': exit_t, 'pnl': pnl, 'r': r, 'entry_t': exit_t - H}
 
 
-# ---------- 1. ручные сделки ----------
+# ---------- 1. 手动交易 ----------
 class ManualAccountingTests(unittest.TestCase):
     def test_manual_trades_count_by_pnl_sign_and_since_date(self):
         old = SINCE - DAY
         trades = [tr(5.0, old), tr(-1.0, SINCE + H), tr(2.0, SINCE + 2 * H), tr(0.0, SINCE + 3 * H), tr(3.0, SINCE + 4 * H, closed=False)]
         series, src = ps.result_series({'sent': {}}, trades, SINCE)
         self.assertEqual(src, 'account')
-        self.assertEqual([(r, why) for _, r, why in series], [(-1.0, 'manual'), (1.0, 'manual')])    # до даты старта и нулевые не считаются
+        self.assertEqual([(r, why) for _, r, why in series], [(-1.0, 'manual'), (1.0, 'manual')])    # 开始日期之前且零不计算在内
 
     def test_signal_matched_trade_uses_its_r(self):
         series, _ = ps.result_series({'sent': {}}, [tr(2.0, SINCE + H, r=1.7), tr(-1.0, SINCE + 2 * H)], SINCE)
@@ -51,9 +51,9 @@ class ManualAccountingTests(unittest.TestCase):
         self.assertEqual((info['n'], info['active'], info['source']), (3, True, 'account'))
 
     def test_ramp_counts_account_trades_once_not_added_to_signals(self):
-        st = {'sent': {f'x{i}': {'status': 'closed'} for i in range(4)}}              # те же сделки, что видит и счёт
+        st = {'sent': {f'x{i}': {'status': 'closed'} for i in range(4)}}              # 账户看到的相同交易
         stage = ps.ramp_stage(st, ps.DEFAULTS, real_count=4)
-        self.assertEqual((stage['count'], stage['source']), (4, 'account'))            # не 8
+        self.assertEqual((stage['count'], stage['source']), (4, 'account'))            # 不是8
         self.assertEqual(st['ramp']['acct_count'], 4)
 
     def test_ramp_fallback_uses_persisted_counter_when_account_down(self):
@@ -64,18 +64,18 @@ class ManualAccountingTests(unittest.TestCase):
         self.assertEqual(ps.ramp_stage(st, ps.DEFAULTS, real_count=10)['name'], 'full')
 
     def test_daily_protection_from_account_pnl_without_signals(self):
-        # с 13.12.2026 ручной убыток по счёту защиту НЕ включает: считаются только сделки по отправленным сигналам
+        # 自 2026 年 12 月 13 日起账户手动损失 风控保护 不包括：仅发送交易 信号
         it = tba.IntegrationTests()
-        a = tba.acct(equity=194.0, pnl_today=-6.0, closed_trades=1)                     # ручной убыток: −3%
+        a = tba.acct(equity=194.0, pnl_today=-6.0, closed_trades=1)                     # 手动损失：−3%
         (notes, rep), st, root, log = it.prep([tba.row()], a)
         self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)
         self.assertNotIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])
-        a = tba.acct(equity=196.0, pnl_today=-4.0, closed_trades=1)                     # ручной убыток −2%
+        a = tba.acct(equity=196.0, pnl_today=-4.0, closed_trades=1)                     # 手动损失−2%
         (notes, rep), st, root, log = it.prep([tba.row()], a)
-        self.assertNotIn('Защита: риск ×0.5', notes[0][1])
+        self.assertNotIn('风控保护: 风险 ×0.5', notes[0][1])
 
 
-# ---------- 2. комиссии ----------
+# ---------- 2. 佣金 ----------
 class FeeSizingTests(unittest.TestCase):
     S = dict(ps.DEFAULTS, deposit_usd=100.0, risk_pct=2.0, max_leverage=10)
 
@@ -86,7 +86,7 @@ class FeeSizingTests(unittest.TestCase):
             fees = n * 2 * 0.0005
             slip = n * 2 * 0.0005
             loss = n * 0.03 + fees + slip
-            self.assertAlmostEqual(loss, 2.0, delta=0.01)                               # цель 2% от $100
+            self.assertAlmostEqual(loss, 2.0, delta=0.01)                               # 目标 100 美元的 2%
             self.assertAlmostEqual(z['real_risk_usd'], 2.0, delta=0.01)
             self.assertAlmostEqual(z['price_risk_usd'] + z['cost_usd'], z['real_risk_usd'], places=6)
 
@@ -107,12 +107,12 @@ class FeeSizingTests(unittest.TestCase):
     def test_telegram_line_says_risk_with_fees(self):
         z = ps.size_position(100.0, 103.0, 'SHORT', self.S, None)
         line = ps.sizing_line(z, self.S, 'DOGE', None, z['margins'])
-        self.assertIn('риск с комиссией $2.00 (2.00%)', line)
-        self.assertIn('[стоп $', line)
-        self.assertIn('+ ком. $', line)
+        self.assertIn('含费风险 $2.00 (2.00%)', line)
+        self.assertIn('[止损 $', line)
+        self.assertIn('+ 手续费 $', line)
 
 
-# ---------- 3. наблюдение за позициями ----------
+# ---------- 3.监控位置----------
 def pos(**kw):
     p = {'sym': 'BTC', 'side': 'SHORT', 'entry': 100.0, 'qty': 1.0, 'notional': 100.0, 'upnl': 0.0, 'lev': 5.0, 'liq': 120.0,
          'mark': 99.0, 'pid': 'P1', 'opened': NOW - 30 * 60_000, 'raw_symbol': 'BTC-USDT'}
@@ -145,7 +145,7 @@ class ConditionTests(unittest.TestCase):
     def test_no_stop(self):
         self.assertEqual(self.conds(pos(), 99.0, None, False), ['no_stop'])
         self.assertEqual(self.conds(pos(), 99.0, 102.0, True), [])
-        self.assertEqual(self.conds(pos(), 99.0, None, None), [])                      # ордера недоступны — не утверждаем
+        self.assertEqual(self.conds(pos(), 99.0, None, None), [])                      # 订单不可用 - 我们不批准
 
     def test_leverage_over_10(self):
         self.assertEqual(self.conds(pos(lev=11.0), 99.0, 102.0, True), ['lev'])
@@ -153,7 +153,7 @@ class ConditionTests(unittest.TestCase):
         self.assertEqual(self.conds(pos(lev=20.0), 99.0, 102.0, True, max_leverage=25), [])
 
     def test_plus_1r_short_and_long(self):
-        self.assertEqual(self.conds(pos(), 98.0, 102.0, True), ['plus_1r'])            # R=2 -> цель 98
+        self.assertEqual(self.conds(pos(), 98.0, 102.0, True), ['plus_1r'])            # R=2 -> 目标 98
         self.assertEqual(self.conds(pos(), 98.5, 102.0, True), [])
         lp = pos(side='LONG', entry=100.0, liq=80.0)
         self.assertEqual(self.conds(lp, 102.0, 98.0, True), ['plus_1r'])
@@ -161,11 +161,11 @@ class ConditionTests(unittest.TestCase):
 
     def test_plus_1r_text_and_no_alert_when_stop_already_at_breakeven(self):
         texts = [t for c, t in pw.conditions(pos(), 97.0, 102.0, True, dict(pw.DEFAULT), 30)]
-        self.assertIn('Закрыть 50% и перенести стоп в безубыток', texts[0])
-        self.assertEqual(self.conds(pos(), 90.0, 100.0, True), [])                      # стоп в БУ -> R не определён
+        self.assertIn('建议平掉 50% 并将止损移至保本', texts[0])
+        self.assertEqual(self.conds(pos(), 90.0, 100.0, True), [])                      # 止损在 保本 -> R 未定义
 
     def test_near_liquidation_30_percent(self):
-        p = pos(side='SHORT', entry=100.0, liq=120.0)                                  # путь 20, порог 6 -> цена >= 114
+        p = pos(side='SHORT', entry=100.0, liq=120.0)                                  # 路径 20，阈值 6 -> 价格 >= 114
         self.assertEqual(self.conds(p, 113.0, 125.0, True), [])
         self.assertEqual(self.conds(p, 114.5, 125.0, True), ['near_liq'])
         lp = pos(side='LONG', entry=100.0, liq=80.0)
@@ -182,7 +182,7 @@ class StopLookupTests(unittest.TestCase):
         self.assertEqual(pw.stop_for(pos(), [stop_order(102.0)]), (102.0, True))
         self.assertEqual(pw.stop_for(pos(), [stop_order(102.0, type='TAKE_PROFIT_MARKET')]), (None, False))
         self.assertEqual(pw.stop_for(pos(), [stop_order(102.0, sym='ETH')]), (None, False))
-        self.assertEqual(pw.stop_for(pos(), [stop_order(100.0)]), (None, True))        # стоп в безубытке
+        self.assertEqual(pw.stop_for(pos(), [stop_order(100.0)]), (None, True))        # 止损 处于盈亏平衡状态
         self.assertEqual(pw.stop_for(pos(), None), (None, None))
         self.assertEqual(pw.stop_for(pos(), [stop_order(None, type='TRAILING_STOP_MARKET')]), (None, True))
 
@@ -196,30 +196,30 @@ class StopLookupTests(unittest.TestCase):
 class RunTests(unittest.TestCase):
     def test_alerts_once_per_position_and_condition(self):
         state = {}
-        a = account([pos(lev=15.0)], [])                                               # нет стопа + плечо 15
+        a = account([pos(lev=15.0)], [])                                               # 不 止损 + 杠杆 15
         notes, info = run(state, a)
         self.assertEqual((info['positions_checked'], info['alerts']), (1, 2))
         self.assertTrue(all(k.startswith('PRIVATE:POSWATCH:') for k, _ in notes))
         notes, info = run(state, a, now=NOW + 15 * 60_000)
-        self.assertEqual(info['alerts'], 0)                                            # дедуп
-        # новое условие у той же позиции -> только оно
+        self.assertEqual(info['alerts'], 0)                                            # 祖父
+        # 同一位置的新状况 -> 仅此一个
         a2 = account([pos(lev=15.0, mark=97.0)], [stop_order(102.0)])
         notes, info = run(state, a2, now=NOW + 30 * 60_000)
         self.assertEqual(sorted(t.split(':')[0].split()[0] for _, t in notes), ['✅'])  # +1R
-        # другая позиция (другой pid) -> алерты заново
+        # 不同的位置（不同的 pid）-> 再次发出警报
         a3 = account([pos(pid='P2', lev=15.0)], [])
         notes, info = run(state, a3, now=NOW + 45 * 60_000)
         self.assertEqual(info['alerts'], 2)
 
     def test_daily_cap_and_next_day_resume(self):
         state = {}
-        a = account([pos(pid=f'P{i}', sym=f'C{i}') for i in range(5)], [])           # 5 позиций без стопа
+        a = account([pos(pid=f'P{i}', sym=f'C{i}') for i in range(5)], [])           # 5 个位置 无 止损
         notes, info = run(state, a, cfg={'max_alerts_per_day': 3})
         self.assertEqual(info['alerts'], 3)
         notes, info = run(state, a, now=NOW + 15 * 60_000, cfg={'max_alerts_per_day': 3})
-        self.assertEqual(info['alerts'], 0)                                            # лимит суток исчерпан
+        self.assertEqual(info['alerts'], 0)                                            # 已达到每日限制
         notes, info = run(state, a, now=NOW + DAY, cfg={'max_alerts_per_day': 3})
-        self.assertEqual(info['alerts'], 2)                                            # остаток — на следующие сутки
+        self.assertEqual(info['alerts'], 2)                                            # 余额 - 第二天
 
     def test_orders_unavailable_no_false_no_stop(self):
         notes, info = run({}, account([pos()], None))
@@ -234,7 +234,7 @@ class RunTests(unittest.TestCase):
             return {'code': 0, 'data': {'symbol': 'BTC-USDT', 'price': '97.5'}}
         notes, info = run({}, account([pos(mark=None)], [stop_order(102.0)]), fetch=fetch)
         self.assertEqual(info['alerts'], 1)
-        self.assertEqual(sum(1 for u, _ in calls if u.endswith('/quote/price')), 1)   # + возможно публичные свечи для трейлинг-подсказки
+        self.assertEqual(sum(1 for u, _ in calls if u.endswith('/quote/price')), 1)   # + 可能是公开的 K线 用于尾随提示
         self.assertTrue(all('/quote/' in u for u, _ in calls))
 
     def test_disabled_or_account_down(self):
@@ -250,7 +250,7 @@ class RunTests(unittest.TestCase):
         for forbidden in ('BTC', 'SECRETPID123', '98765', 'SHORT', 'POSWATCH', '15.0'):
             self.assertNotIn(forbidden, blob)
         self.assertEqual(set(state['public_signals']['pos_watch']), {'seen', 'day', 'n'})
-        self.assertEqual(len(state['public_signals']['pos_watch']['seen']), pw.SEEN_LEN)         # постоянная длина
+        self.assertEqual(len(state['public_signals']['pos_watch']['seen']), pw.SEEN_LEN)         # 恒定长度
         run(state, account([pos(pid='X2', lev=20.0)], []))
         self.assertEqual(len(state['public_signals']['pos_watch']['seen']), pw.SEEN_LEN)
 

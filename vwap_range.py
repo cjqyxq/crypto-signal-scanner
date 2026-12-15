@@ -1,16 +1,16 @@
-"""VWAP_RANGE_REV_1H — «Возврат к VWAP в боковике», ТОЛЬКО paper (в Telegram не уходит, live не бывает). Отличается от ROLLING_VWAP_REV_SHORT_15M.
+"""VWAP_RANGE_REV_1H - “返回侧边栏中的 VWAP”，仅纸质（不会转到 Telegram，不会实时发生）。与 ROLLING_VWAP_REV_SHORT_15M 不同。
 
-Правила на закрытых 1h-барах, обе стороны, широкая вселенная (все USDT-перпетуалы BingX с оборотом >= min_quote_volume_usd):
-* VWAP — средневзвешенная по объёму типичная цена (H+L+C)/3 за последние 12 баров (включая сигнальный).
-  σ — ОБЪЁМНО-ВЗВЕШЕННОЕ стандартное отклонение (типичная цена − VWAP) по тем же 12 барам: sqrt(Σ v·(tp−VWAP)² / Σ v).
-* Флэт: коэффициент эффективности Кауфмана за 72 бара < 0.10: |close_now − close_72_ago| / Σ|Δclose|.
-* Вход: close > VWAP + 1σ → SHORT; close < VWAP − 1σ → LONG; по закрытию сигнального бара (журнал входит по open следующего бара).
-  Одна открытая позиция на символ (журнал не регистрирует повтор, пока есть открытая/ожидающая по той же модели и символу).
-* Тейк = VWAP на момент входа (фиксированный, не переносится). Стоп = вход ∓ 1.5 × |вход − тейк| с противоположной стороны
-  (риск 1.5 расстояния до цели, награда 0.667R). Правило минимального стопа 2% НЕ применяется; пишется аннотация stop_below_live_min.
-* Максимум удержания 48 баров 1h, затем выход по времени.
-* Аннотации what-if (не блокируют paper-вход): would_block_regime / would_block_shock — что решили бы фильтры BTC.
-Комиссии и проскальзывание — как у остальных бумажных моделей (paper_journal FEE/SLIP)."""
+1 小时收盘柱、双方、宽宇宙的规则（所有 BingX USDT 永续合约的交易额 >= min_quote_volume_usd）：
+* VWAP - 最后 12 个柱的成交量加权平均典型价格 (H+L+C)/3（包括 信号).
+  σ — 相同 12 个柱的成交量加权标准差（典型价格 − VWAP）：sqrt(Σ v·(tp−VWAP)² / Σ v)。
+* 平坦：72 个柱的考夫曼效率系数 < 0.10： |close_now − close_72_ago| /Σ|Δclose|。
+* 入场：收盘 > VWAP + 1σ → 短线；收盘价 < VWAP − 1σ → 做多；关闭时 信号 巴拉（杂志） 入场 到下一个柱的开盘价）。
+  每个交易品种一个未平仓头寸（当同一形态和交易品种上存在未平仓/挂单仓位时，日志不会记录重复）。
+* 止盈= 目前的 VWAP 入场 （固定，不可转让）。 止损 = 入场 ∓ 1.5 × |入场 − 止盈|从对面
+  （风险为目标距离 1.5，奖励为 0.667R）。最低规则 止损 2% 不适用；注释stop_below_live_min被写入。
+*最多保持 48 条 1 小时然后 出场 按时间。
+* 假设注释（不遮挡纸张-入场): will_block_regime / will_block_shock - 他们会决定什么 过滤 BTC.
+佣金和滑点与其他纸质模型相同（paper_journal FEE/SLIP）。"""
 import time
 from concurrent.futures import ThreadPoolExecutor
 from math import isfinite, sqrt
@@ -28,7 +28,7 @@ DEFAULT = {'enabled': True, 'vwap_bars': 12, 'sigma_mult': 1.0, 'er_bars': 72, '
 
 
 def universe(raw_doc, cfg):
-    """Все крипто-USDT перпетуалы с оборотом >= порога (без отсечения топ-N), по убыванию оборота."""
+    """所有交易额 >= 阈值的加密货币 USDT 永续合约（不切断前 N 个），按交易额降序排列。"""
     if not _ok(raw_doc):
         return []
     out = []
@@ -50,7 +50,7 @@ def universe(raw_doc, cfg):
 
 
 def vwap_sigma(bars, n):
-    """(VWAP, σ) по последним n барам; σ — объёмно-взвешенное СКО (типичная цена − VWAP). None, если данных мало."""
+    """最后 n 个柱的 (VWAP, σ)； σ 是成交量加权标准差（典型价格 - VWAP）。如果没有足够的数据，则不会。"""
     seg = bars[-n:]
     if len(seg) < n:
         return None
@@ -66,7 +66,7 @@ def vwap_sigma(bars, n):
 
 
 def efficiency_ratio(bars, n):
-    """ER Кауфмана: |close_now − close_n_ago| / Σ|Δclose| за n баров. None, если данных мало."""
+    """ER 考夫曼： |close_now − close_n_ago| /Σ|Δclose|对于 n 条。如果没有足够的数据，则不会。"""
     if len(bars) < n + 1:
         return None
     closes = [b['c'] for b in bars[-(n + 1):]]
@@ -77,7 +77,7 @@ def efficiency_ratio(bars, n):
 
 
 def candidate(symbol, bars, cfg=None):
-    """-> (кандидат | None, статус). bars — закрытые 1h-свечи по возрастанию."""
+    """->（候选人 | 无，状态）。酒吧 — 关闭 1h-K线 上升。"""
     c = dict(DEFAULT, **(cfg or {}))
     need = max(int(c['er_bars']) + 1, int(c['vwap_bars']))
     if len(bars) < need:
@@ -115,7 +115,7 @@ def candidate(symbol, bars, cfg=None):
 
 
 def scan(state, now_ms, cfg, fetch, sleep=time.sleep):
-    """-> (список кандидатов, info). Никогда не бросает исключений."""
+    """->（候选人名单，信息）。从不抛出异常。"""
     c = dict(DEFAULT, **(cfg or {}))
     info = {'universe': 0, 'checked': 0, 'candidates': 0, 'errors': [], 'status': 'OK', 'by_status': {}}
     if not c.get('enabled', True):

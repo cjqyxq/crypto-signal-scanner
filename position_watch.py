@@ -1,17 +1,17 @@
-"""Наблюдение за открытыми позициями BingX (READ-ONLY: только GET; ничего не ставит, не двигает и не закрывает).
+"""监控 BingX 未平仓头寸（只读：仅获取；不放置、移动或平仓任何东西）。
 
-Каждый запуск: для каждой открытой позиции проверяет условия и шлёт ТОЛЬКО в Telegram (ключ 'PRIVATE:…' — в state не пишется):
-  1. no_stop  — нет стоп-лосс ордера (условный ордер типа STOP*);
-  2. lev      — плечо выше max_leverage (по умолчанию 10×);
-  3. plus_1r  — цена достигла +1R (R = расстояние от входа до стопа) → «закрыть 50% и перенести стоп в безубыток»;
-  4. near_liq — цена ближе liq_proximity (30%) расстояния «вход → ликвидация» к цене ликвидации;
-  5. pyramid  — позиция ≥ +1R и стоп в безубытке или дальше → «можно добавить», размер так, чтобы общий риск ≤ исходного (1 раз);
-  6. trail    — после +1R: трейлинг-стоп «лучшая цена ∓ N×ATR» улучшает текущий стоп на ≥ alert_step_r·R (шагами, с дедупом).
-Только советы: бот ничего не ставит. R для 5–6 берётся из стопа сигнала бота (после переноса стопа в БУ исходный R по ручной
-позиции неизвестен — тогда подсказки 5 не будет; для 6 используется ещё не перенесённый стоп-ордер).
-Приватность (репозиторий и ветка state публичные): символы, суммы, цены, ID позиций — только в тексте Telegram. В state хранится лишь
-постоянной длины список непрозрачных HMAC-SHA256(BINGX_SECRET_KEY, позиция|условие) для дедупликации (дополнен случайными значениями,
-как seen-список портфеля) и счётчик алертов за сутки. В лог — только «positions_checked=N alerts=M»."""
+每次启动：对于每个未平仓头寸，它都会检查条件并仅发送到 Telegram（“PRIVATE:...”键未写入状态）：
+  1. no_stop - 否 止损 订单（STOP*类型的条件订单）；
+  2. lev      — 杠杆 高于 max_leverage（默认 10×）；
+  3. plus_1r - 价格达到+1R（R = 距离 相对入场价 最多 止损)→“关闭50%并转让 止损 达到收支平衡”；
+  4.near_liq - 价格更接近liq_proximity（30%）距离“入场 → 强平» 定价强平;
+5. 金字塔 - 位置 ≥ +1R 且 止损 达到盈亏平衡或进一步→“可以添加”，调整大小以使总风险≤原始风险（1倍）；
+  6. Trail - after +1R：尾随-止损 “最优价格∓N×ATR”改善了当前 止损 by ≥alert_step_r·R（以步骤为单位，与祖父）。
+只是一些建议：机器人不会放置任何东西。 5-6 的 R 取自 止损 信号 机器人（传输后 止损在 保本 原始 R 手动
+位置未知——那么就不会出现提示5；对于 6，使用尚未传输的一个 止损-订单）。
+隐私（存储库和国家分支机构是公开的）：符号、金额、价格、仓位 ID - 仅在 Telegram 文本中。仅限州内商店
+用于重复数据删除的不透明 HMAC-SHA256（BINGX_SECRET_KEY，位置|条件）的恒定长度列表（添加随机值，
+作为投资组合的查看列表）和每日警报计数器。在日志中 - 仅“positions_checked=Nalerts=M”。"""
 import hashlib
 import hmac
 import os
@@ -49,7 +49,7 @@ def _fresh_seen():
 
 
 def stop_for(pos, orders):
-    """-> (цена стоп-лосса на убыточной стороне | None, есть_ли_стоп_ордер: True/False/None). None = ордера недоступны (не знаем)."""
+    """->（价格 止损 失败的一方|无，是否有止损单：真/假/无）。 None = 订单不可用（我们不知道）。"""
     if orders is None:
         return None, None
     stops = [o for o in orders if o['sym'] == pos['sym'] and o['type'] in STOP_TYPES and o['pos_side'] in (None, pos['side'])]
@@ -59,11 +59,11 @@ def stop_for(pos, orders):
     adverse = [o['stop'] for o in stops if o.get('stop') and (o['stop'] < entry if pos['side'] == 'LONG' else o['stop'] > entry)]
     if adverse:
         return min(adverse, key=lambda p: abs(p - entry)), True
-    return None, True                                # стоп есть, но в безубытке/в прибыли или трейлинг — R не определён
+    return None, True                                # 止损 是的，但在盈亏平衡/利润或尾随 - R 未定义
 
 
 def signal_stop(pos, sent, now, tol=0.01, max_age_ms=72 * 3_600_000, include_closed=False):
-    """Если позиция похожа на сигнал бота (символ/сторона/вход ±tol), берём его стоп как запасной источник R."""
+    """如果位置是这样的 信号 机器人（符号/侧面/入场 ±tol），拿走它 止损 作为 R 的备用来源。"""
     best = None
     for v in (sent or {}).values():
         if (v.get('status') == 'closed' and not include_closed) or not v.get('stop') or not v.get('entry'):
@@ -78,7 +78,7 @@ def signal_stop(pos, sent, now, tol=0.01, max_age_ms=72 * 3_600_000, include_clo
 
 
 def be_stop(pos, orders):
-    """Стоп-ордер в безубытке или в прибыли (LONG: ≥ входа, SHORT: ≤ входа) — лучший (ближе к цене) или None."""
+    """止损- 盈亏平衡或盈利订单（多头：≥ 入场, SHORT: ≤ 入场) — 最好（更接近价格）或无。"""
     if not orders:
         return None
     side, entry = pos['side'], pos['entry']
@@ -90,8 +90,8 @@ def be_stop(pos, orders):
 
 
 def pyramid_add(pos, price, r, stop):
-    """Сколько монет можно добавить по цене price, чтобы при общем стопе stop убыток всей позиции ≤ исходного риска qty×R.
-    qty_add ≤ qty × (R + side×(stop − entry)) / (side×(price − stop)). Комиссии не учитываются (≈)."""
+    """按价格price可以添加多少个币，这样总共 止损 全仓止损≤初始风险数量×R。
+    qty_add ≤ qty × (R + side×(止损 − 入场)) / (side×(价格 − 止损))。不考虑佣金 (≈)。"""
     sd = 1 if pos['side'] == 'LONG' else -1
     qty, entry = abs(_f(pos.get('qty'))), pos['entry']
     gap = sd * (price - stop)
@@ -101,7 +101,7 @@ def pyramid_add(pos, price, r, stop):
 
 
 def pyramid_hint(pos, price, r, stop, cfg):
-    """(cond, text) или None: позиция ≥ +1R и стоп в БУ/дальше → подсказка о добавлении (один раз на позицию)."""
+    """(cond, text) 或 None：位置 ≥ +1R 且 止损在 保本/next → 关于添加的提示（每个位置一次）。"""
     if not (cfg.get('pyramid_hint', True) and price and r and r > 0 and stop):
         return None
     sd = 1 if pos['side'] == 'LONG' else -1
@@ -113,10 +113,10 @@ def pyramid_hint(pos, price, r, stop, cfg):
     if add <= 0:
         return None
     same = add >= qty * 0.999
-    return ('pyramid', f"➕ {pos['sym']}-USDT {pos['side']}: позиция ≥ +1R, стоп в безубытке ({stop:g}). "
-                       + ("Можно добавить тем же объёмом" if same else "Можно добавить")
-                       + f", общий риск не выше исходного: до {add:.6g} монет (≈${add * price:.2f}) по ≈{price:g}, "
-                         f"общий стоп {stop:g}. Только совет — бот ничего не ставит.")
+    return ('pyramid', f"➕ {pos['sym']}-USDT {pos['side']}：仓位 ≥ +1R，止损已在保本（{stop:g}）。"
+                       + ("可加仓相同规模" if same else "可加仓")
+                       + f"，总风险不超过初始风险：最多 {add:.6g} 枚（约 ${add * price:.2f}）@ ≈{price:g}, "
+                         f"统一止损 {stop:g}。仅供参考——机器人不会下任何单。")
 
 
 def atr(bars, period=14):
@@ -134,8 +134,8 @@ def atr(bars, period=14):
 
 
 def trail_hint(pos, bars, r, cur_stop, tcfg, frame='1h'):
-    """(cond, text) или None. После +1R (по лучшей цене с открытия): trail = лучшая ∓ atr_mult×ATR, не хуже БУ (входа);
-    подсказка, если trail лучше текущего стопа на ≥ alert_step_r·R. cond содержит номер шага (дедуп по шагам)."""
+    """（条件、文本）或无。 +1R后（以开业以来的最佳价格）：trail = best ∓ atr_mult×ATR，不更差 保本 (入场);
+    提示线索是否比当前的更好 止损 通过≥alert_step_r·R。 cond 包含步骤号（一步一步）。"""
     tcfg = dict(TRAIL, **(tcfg or {}))
     if not (bars and r and r > 0 and cur_stop):
         return None
@@ -154,9 +154,9 @@ def trail_hint(pos, bars, r, cur_stop, tcfg, frame='1h'):
     if sd * (lvl - cur_stop) < step:
         return None
     k = int(sd * (lvl - entry) // step)
-    return (f'trail:{k}', f"📈 {pos['sym']}-USDT {pos['side']}: трейлинг-стоп можно подтянуть до {lvl:g} "
-                          f"(лучшая цена {best:g} {'−' if sd == 1 else '+'} {float(tcfg['atr_mult']):g}×ATR {frame} {a:.6g}); "
-                          f"текущий стоп {cur_stop:g}. Только совет — бот ничего не двигает.")
+    return (f'trail:{k}', f"📈 {pos['sym']}-USDT {pos['side']}: 移动止损可上移至 {lvl:g} "
+                          f"（最佳价格 {best:g} {'−' if sd == 1 else '+'} {float(tcfg['atr_mult']):g}×ATR({frame}) {a:.6g}）; "
+                          f"当前止损 {cur_stop:g}。仅供参考——机器人不会移动任何东西。")
 
 
 def fetch_klines(fetch, pos, frame, now_ms, limit=100):
@@ -190,43 +190,43 @@ def fetch_price(fetch, pos):
 
 
 def conditions(pos, price, stop, has_stop, cfg, age_min=None):
-    """-> список (condition, text). Чистая функция: никаких запросов."""
+    """-> 列表（条件、文本）。纯函数：无查询。"""
     out, side, entry, sym = [], pos['side'], pos['entry'], pos['sym']
     head = f"{sym}-USDT {side}"
-    # 4) ликвидация
+    # 4) 强平
     liq = pos.get('liq')
     if liq and price and entry:
         d_total = abs(liq - entry)
         d_left = (price - liq) if side == 'LONG' else (liq - price)
         if d_total > 0 and d_left <= float(cfg.get('liq_proximity', 0.3)) * d_total:
-            out.append(('near_liq', f"🚨 {head}: цена близко к ликвидации — осталось {max(d_left, 0) / d_total * 100:.0f}% "
-                                    f"пути от входа до ликвидации (≈{liq:g}, цена {price:g}). Добавь маржу, сократи позицию или закрой."))
-    # 1) нет стопа
+            out.append(('near_liq', f"🚨 {head}: 价格接近强平 — 距强平仅剩入场到强平距离的 {max(d_left, 0) / d_total * 100:.0f}% "
+                                    f"(强平价 ≈{liq:g}, 现价 {price:g})。请追加保证金、减仓或平仓。"))
+    # 1）无止损单
     if cfg.get('alert_no_stop', True) and has_stop is False and (age_min is None or age_min >= float(cfg.get('min_age_min', 3))):
-        out.append(('no_stop', f"⚠️ {head}: у открытой позиции нет стоп-лосса. Поставь стоп сразу."))
-    # 2) плечо
+        out.append(('no_stop', f"⚠️ {head}: 仓位没有止损单。请立即设置止损。"))
+    # 2) 杠杆
     lev = pos.get('lev')
     if lev and lev > float(cfg.get('max_leverage', 10)):
-        out.append(('lev', f"⚠️ {head}: плечо {lev:g}× выше {float(cfg.get('max_leverage', 10)):g}×. Снизь плечо или размер позиции."))
+        out.append(('lev', f"⚠️ {head}: 杠杆 {lev:g}× 高于上限 {float(cfg.get('max_leverage', 10)):g}×。请降低杠杆或减小仓位。"))
     # 3) +1R
     if stop and price and entry:
-        r = (entry - stop) if side == 'LONG' else (stop - entry)           # R > 0 только для стопа на убыточной стороне
+        r = (entry - stop) if side == 'LONG' else (stop - entry)           # R > 0 仅当止损在亏损方向
         if r > 0:
             target = entry + float(cfg.get('r_multiple', 1.0)) * r if side == 'LONG' else entry - float(cfg.get('r_multiple', 1.0)) * r
             if (price >= target) if side == 'LONG' else (price <= target):
-                out.append(('plus_1r', f"✅ {head}: цена достигла +{float(cfg.get('r_multiple', 1.0)):g}R (≈{target:g}). "
-                                       f"Закрыть 50% и перенести стоп в безубыток."))
+                out.append(('plus_1r', f"✅ {head}: 价格已达 +{float(cfg.get('r_multiple', 1.0)):g}R (≈{target:g})。"
+                                       f"建议平掉 50% 并将止损移至保本。"))
     return out
 
 
 def run(state, acct, settings, fetch, env, now_ms, sent=None):
-    """-> (notifications [(key, text)], info {'positions_checked','alerts'}). Ничего не пишет в лог кроме счётчиков (печатает вызывающий)."""
+    """-> (notifications [(key, text)], info {'positions_checked','alerts'}）。除了计数器（由调用者打印）之外，不向日志写入任何内容。"""
     cfg = dict(DEFAULT, **(settings.get('position_watch') or {}))
     info = {'positions_checked': 0, 'alerts': 0, 'orders': None}
     if not cfg.get('enabled', True) or not acct or not acct.get('ok') or acct.get('positions') is None:
         return [], info
     positions = acct['positions']
-    orders = acct.get('open_orders')                       # None -> стоп-ордера недоступны: «нет стопа» не утверждаем
+    orders = acct.get('open_orders')                       # None -> 止损- 订单不可用：“否” 止损» 我们不同意
     info['orders'] = 'ok' if orders is not None else (acct.get('parts') or {}).get('orders', 'n/a')
     pw = state.setdefault('public_signals', {}).setdefault('pos_watch', {})
     seen = list(pw.get('seen') or _fresh_seen())
@@ -248,11 +248,11 @@ def run(state, acct, settings, fetch, env, now_ms, sent=None):
             prices_left -= 1
             price = fetch_price(fetch, pos)
         stop, has_stop = stop_for(pos, orders)
-        if stop is None and has_stop is not True:           # запасной источник R — стоп сигнала бота (если стопа нет/ордера недоступны)
+        if stop is None and has_stop is not True:           # 备用电源 R— 止损 信号 机器人（如果 止损 否/订单不可用）
             stop = signal_stop(pos, sent, now_ms)
         age = (now_ms - pos['opened']) / 60_000 if pos.get('opened') else None
         conds = conditions(pos, price, stop, has_stop, cfg, age)
-        # исходный R: стоп сигнала бота (в т.ч. уже закрытого по журналу), иначе ещё не перенесённый стоп-ордер
+        # 原来的R： 止损 信号 bot（包括根据日志已经关闭的一个），否则尚未转移 止损-订单
         sig = signal_stop(pos, sent, now_ms, include_closed=True)
         r0 = None
         for st0 in (sig, stop):
@@ -279,7 +279,7 @@ def run(state, acct, settings, fetch, env, now_ms, sent=None):
             if h in known:
                 continue
             if int(pw.get('n', 0)) >= int(cfg.get('max_alerts_per_day', 6)):
-                continue                                   # лимит суток: не помечаем «виденным» — напомним позже, если условие сохранится
+                continue                                   # 每日限额：请勿标记为“已见过” - 如果情况持续，我们稍后会提醒您
             seen.insert(0, h); known.add(h)
             pw['n'] = int(pw.get('n', 0)) + 1
             notes.append(('PRIVATE:POSWATCH:' + h, text))

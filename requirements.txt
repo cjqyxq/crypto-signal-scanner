@@ -1,2 +1,1 @@
-# Зависимостей нет: сканер использует только стандартную библиотеку Python 3.12.
-# No third-party dependencies: the scanner uses the Python 3.12 standard library only.
+# 无第三方依赖：扫描器只使用 Python 3.12 标准库。

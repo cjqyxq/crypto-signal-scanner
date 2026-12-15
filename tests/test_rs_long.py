@@ -1,4 +1,4 @@
-"""RS_LONG_VS_BTC_DOWN_1H: сигнал (условия по отдельности), скан с лимитами/дедупом, paper-only, журнал, аннотации, бэктест-сводка."""
+"""RS_LONG_VS_BTC_DOWN_1H: 信号 （单独条件）、限制/重复数据扫描、仅限纸质、杂志、注释、 回测-总结。"""
 import io
 import json
 import tempfile
@@ -14,8 +14,8 @@ import rs_long_vs_btc as rs
 
 H = 3_600_000
 H4 = 4 * H
-NOW = 1_800_000_000_000 // H4 * H4 + 5 * H4 + 20 * 60_000          # 20 минут после закрытия часового (и 4h) бара
-SIG_T = NOW // H * H - H                                            # открытие последнего закрытого 1h-бара
+NOW = 1_800_000_000_000 // H4 * H4 + 5 * H4 + 20 * 60_000          # 每小时（和 4 小时）酒吧关闭后 20 分钟
+SIG_T = NOW // H * H - H                                            # 最后收盘 1 小时柱的开盘价
 N = 120
 
 
@@ -55,7 +55,7 @@ class SignalTests(unittest.TestCase):
             self.assertEqual(rs.signal('A', strong_coin(), btc_falling(), regime)[1], 'BTC_REGIME')
         self.assertEqual(rs.signal('A', strong_coin(), btc_falling(), 'TRANSITION')[1], 'CANDIDATE')
         self.assertEqual(rs.signal('A', strong_coin(gain=0.5), btc_falling(0.5), 'DOWNTREND')[1], 'NOT_STRONGER')
-        self.assertEqual(rs.signal('A', strong_coin(), btc_falling(0.2), 'DOWNTREND')[1], 'BTC_NOT_FALLING')     # BTC ≤ −0.5% обязателен
+        self.assertEqual(rs.signal('A', strong_coin(), btc_falling(0.2), 'DOWNTREND')[1], 'BTC_NOT_FALLING')     # 要求 BTC ≤ −0.5%
         self.assertEqual(rs.signal('A', strong_coin(vol_last=50.0), btc_falling(), 'DOWNTREND')[1], 'LOW_VOLUME')
         self.assertEqual(rs.signal('A', strong_coin()[:-1], btc_falling(), 'DOWNTREND')[1], 'TIME_MISMATCH')
         self.assertEqual(rs.signal('A', strong_coin()[-10:], btc_falling(), 'DOWNTREND')[1], 'DATA_MISSING')
@@ -64,14 +64,14 @@ class SignalTests(unittest.TestCase):
         cfg = {'btc_ret_max_pct': None}
         self.assertEqual(rs.signal('A', strong_coin(), btc_falling(0.2), 'DOWNTREND', cfg)[1], 'CANDIDATE')
         falling = mk([100.0] * (N - 12) + [100.0 * (1 - 0.1 * (k + 1) / 12) for k in range(12)])
-        closes = [120.0] * (N - 13) + [100.0] * 13               # цена ниже EMA20 после обвала, затем рост 5% → ниже EMA
+        closes = [120.0] * (N - 13) + [100.0] * 13               # 价格暴跌后低于 EMA20，然后上涨 5% → 低于 EMA
         c = mk(closes[:-12] + [closes[-12] * (1 + 0.05 * (k + 1) / 12) for k in range(12)], [100.0] * (N - 1) + [300.0])
         self.assertEqual(rs.signal('A', c, falling, 'DOWNTREND', cfg)[1], 'BELOW_EMA')
 
     def test_structure_variant(self):
         cfg = {'structure': True, 'btc_ret_max_pct': None}
         z, st = rs.signal('A', strong_coin(), btc_falling(), 'DOWNTREND', cfg)
-        self.assertEqual(st, 'CANDIDATE')                           # растущая серия: пробой максимума и higher-low
+        self.assertEqual(st, 'CANDIDATE')                           # 增长连胜：突破最高点和更高低点
         flat = mk([100.0] * (N - 1) + [100.0 * 1.06])
         self.assertIn(rs.signal('A', flat, btc_falling(), 'DOWNTREND', cfg)[1], ('NO_HIGHER_LOW', 'NO_BREAKOUT', 'CANDIDATE'))
 
@@ -116,16 +116,16 @@ class ScanTests(unittest.TestCase):
         st = {}
         out, info = rs.scan(st, NOW, dict(rs.DEFAULT, pace_s=0), make_fetch(self.coins()), sleep=lambda s: None)
         self.assertEqual(info['eligible'], 6)
-        self.assertEqual([z['symbol'] for z in out], ['C5', 'C4', 'C3'])        # лучшие 3 (max_new_per_run)
+        self.assertEqual([z['symbol'] for z in out], ['C5', 'C4', 'C3'])        # 最佳 3 (max_new_per_run)
         self.assertEqual(st['rs_long']['n'], 3)
-        # тот же бар повторно (следующий запуск cron) — не дублируем
+        # 再次出现相同的栏（下一次 cron 启动） - 不要重复
         out2, info2 = rs.scan(st, NOW + 15 * 60_000, dict(rs.DEFAULT, pace_s=0), make_fetch(self.coins()), sleep=lambda s: None)
         self.assertEqual((out2, info2['status']), ([], 'ALREADY_SCANNED_THIS_BAR'))
 
     def test_scan_respects_open_and_daily_caps(self):
         cfg = dict(rs.DEFAULT, pace_s=0, open_now=24)
         out, _ = rs.scan({}, NOW, cfg, make_fetch(self.coins()), sleep=lambda s: None)
-        self.assertEqual(len(out), 1)                                          # max_open 25 − 24 открытых
+        self.assertEqual(len(out), 1)                                          # max_open 25 - 24 打开
         out, _ = rs.scan({}, NOW, dict(cfg, open_now=25), make_fetch(self.coins()), sleep=lambda s: None)
         self.assertEqual(out, [])
         st = {'rs_long': {'day': '2027-01-15', 'n': 24}}
@@ -163,13 +163,13 @@ class PaperOnlyTests(unittest.TestCase):
         s = ps.load_settings()
         self.assertIn('RS_LONG_VS_BTC_DOWN_1H', s['paper_only_models'])
         self.assertNotIn('RS_LONG_VS_BTC_DOWN_1H', s['active_models'])
-        self.assertEqual(s['block_btc_4h_regimes_long'], ['TRANSITION', 'UNKNOWN', 'DOWNTREND'])   # живой блок лонгов не тронут
+        self.assertEqual(s['block_btc_4h_regimes_long'], ['TRANSITION', 'UNKNOWN', 'DOWNTREND'])   # 活块 多单(LONG) 没碰过
         self.assertTrue(s['rs_long']['enabled'])
         self.assertEqual((s['rs_long']['max_new_per_run'], s['rs_long']['max_open'], s['rs_long']['max_per_day']), (3, 25, 24))
         self.assertEqual(s['rs_long']['btc_ret_max_pct'], -0.5)
         self.assertEqual(s['rs_long'], {k: v for k, v in s['rs_long'].items()})
         for k, v in s['rs_long'].items():
-            self.assertEqual(rs.DEFAULT.get(k, v), v, k)                       # настройки и модуль согласованы
+            self.assertEqual(rs.DEFAULT.get(k, v), v, k)                       # 设置和模块一致
 
     def test_journal_registers_and_holds(self):
         self.assertEqual(pj.HOLDS['RS_LONG_VS_BTC_DOWN_1H'], 24)
@@ -180,7 +180,7 @@ class PaperOnlyTests(unittest.TestCase):
         self.assertEqual(len(jr['trades']), 1)
         self.assertEqual(jr['trades'][0]['rs_btc_regime'], 'DOWNTREND')
         pj.register(jr, dict(z, signal_open_ms=z['signal_open_ms'] + H, registered_at_ms=z['signal_open_ms'] + 2 * H + 60_000))
-        self.assertEqual(len(jr['trades']), 1)                                 # одна активная позиция на символ и модель
+        self.assertEqual(len(jr['trades']), 1)                                 # 每个符号和模型一个有效位置
 
     def test_prepare_never_sends_live_and_tags_paper(self):
         z, _ = rs.signal('AAA', strong_coin(), btc_falling(), 'DOWNTREND')
@@ -196,7 +196,7 @@ class PaperOnlyTests(unittest.TestCase):
         rec = st['public_signals']['paper'][row['id']]
         self.assertTrue(rec['paper_only'])
         self.assertEqual(rec['regime'], 'DOWNTREND')
-        self.assertTrue(rec['would_block_regime'])                              # живой фильтр заблокировал бы — аннотация
+        self.assertTrue(rec['would_block_regime'])                              # 活着 过滤 会阻塞 - 抽象
         self.assertEqual(rec['rs_btc_regime'], 'DOWNTREND')
         self.assertIn('RS_LONG_VS_BTC_DOWN_1H', rep['paper_only_models'])
 
@@ -221,7 +221,7 @@ class BacktestToolTests(unittest.TestCase):
         self.assertEqual(list(bt.VARIANTS), ['A_BASE', 'B_STRONG', 'C_STRUCT', 'D_BTC_FALLING'])
         d = ps.DEFAULTS['rs_long']
         for k, v in bt.VARIANTS['D_BTC_FALLING'].items():
-            self.assertEqual(d[k], v)                                            # в paper ушёл именно вариант D
+            self.assertEqual(d[k], v)                                            # 论文中包含的是D选项
 
 
 if __name__ == '__main__':

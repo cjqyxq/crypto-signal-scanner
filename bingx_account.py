@@ -1,9 +1,9 @@
-"""BingX READ-ONLY доступ к аккаунту (USDT-M перпетуалы). Только подписанные GET и жёсткий allowlist путей.
+"""BingX 只读账户访问权限（USDT-M 永续合约）。仅签名 GET 和硬白名单路径。
 
-Правила безопасности (репозиторий публичный, логи публичные):
-* клиент физически не умеет отправлять ничего, кроме GET на разрешённые пути (проверка ДО отправки);
-* ключи, подписи, балансы, позиции, PnL не печатаются и не пишутся ни в какие файлы — только в память;
-* наружу выходят лишь обобщённые статусы: 'ok' / код ошибки.
+安全规则（公共存储库、公共日志）：
+* 客户端实际上无法将除 GET 之外的任何内容发送到允许的路径（发送前检查）；
+* 密钥、签名、余额、仓位、损益不会打印或写入任何文件 - 仅写入内存；
+* 输出 出场 仅通用状态：“正常”/错误代码。
 """
 import hashlib
 import hmac
@@ -19,24 +19,24 @@ import portfolio
 
 BASE = 'https://open-api.bingx.com'
 ALLOWED_PATHS = frozenset({
-    '/openApi/swap/v2/user/balance',            # баланс/эквити USDT-M
-    '/openApi/swap/v2/user/positions',          # открытые позиции
-    '/openApi/swap/v2/user/income',             # история PnL / комиссии / фандинг
-    '/openApi/swap/v2/trade/allFillOrders',     # история исполнений (закрытые сделки)
-    '/openApi/swap/v2/trade/openOrders',        # открытые/условные ордера (только чтение: есть ли стоп-лосс у позиции)
+    '/openApi/swap/v2/user/balance',            # 余额/权益 USDT-M
+    '/openApi/swap/v2/user/positions',          # 未平仓头寸
+    '/openApi/swap/v2/user/income',             # 盈亏历史/佣金/资金
+    '/openApi/swap/v2/trade/allFillOrders',     # execution history (closed transactions)
+    '/openApi/swap/v2/trade/openOrders',        # 开放/有条件订单（只读：是否有 止损 在位置）
 })
-# Явный запрет (defense in depth): даже если allowlist когда-нибудь расширят по ошибке
+# 明确禁止（纵深防御）：即使允许名单被错误地扩大
 DENY_RE = re.compile(r'(?i)(trade/order|placeorder|cancel|close|leverage|margin|transfer|withdraw|'
                      r'positionside|listenkey|batch|replace|test|oco|twap|trigger|copytrading|subaccount|apikey)')
 DAY_MS = 86_400_000
 
 
 class GuardError(Exception):
-    """Запрос не прошёл allowlist — до сети не доходит."""
+    """该请求未通过白名单 - 它未到达网络。"""
 
 
 class AccountError(Exception):
-    """Обобщённая ошибка без секретов: .code — короткий безопасный код."""
+    """没有秘密的广义错误：.code 是一个简短、安全的代码。"""
 
     def __init__(self, code):
         super().__init__(code)
@@ -69,7 +69,7 @@ def sign(secret, query):
 
 
 class Client:
-    """Подписанный GET-клиент. Ключи только в памяти, в исключениях и репрезентации их нет."""
+    """签署 GET 客户端。 The keys are only in memory;他们不属于例外或代表。"""
 
     def __init__(self, api_key, secret, timeout=10, opener=None, clock=time.time, max_calls=16):
         self._key, self._secret = api_key, secret
@@ -80,7 +80,7 @@ class Client:
         return '<BingXReadOnlyClient>'
 
     def get(self, path, params=None):
-        check_request('GET', path)                       # allowlist ДО любых действий
+        check_request('GET', path)                       # 在执行任何操作之前将其列入白名单
         if self.calls >= self.max_calls:
             raise AccountError('call_budget')
         self.calls += 1
@@ -107,7 +107,7 @@ class Client:
         return doc.get('data')
 
 
-# ---------- разбор ответов ----------
+# ---------- analysis of answers ----------
 
 def _f(x, default=0.0):
     try:
@@ -130,7 +130,7 @@ def parse_equity(data):
 
 
 def parse_positions(data):
-    """-> (set базовых тикеров с открытой позицией, суммарный нереализованный PnL)."""
+    """->（具有未平仓头寸的基本代码集，未实现盈亏总额）。"""
     rows = data if isinstance(data, list) else (data or {}).get('positions', []) if isinstance(data, dict) else []
     syms, unreal = set(), 0.0
     for p in rows:
@@ -141,7 +141,7 @@ def parse_positions(data):
 
 
 def parse_positions_detail(data):
-    """Открытые позиции для раздела «Портфель» (только в память): [{'sym','side','entry','qty','notional','upnl'}]."""
+    """“投资组合”部分的未平仓头寸（仅限内存）：[{'sym','side','entry','qty','notional','upnl'}]."""
     rows = data if isinstance(data, list) else (data or {}).get('positions', []) if isinstance(data, dict) else []
     out = []
     for p in rows:
@@ -167,7 +167,7 @@ STOP_TYPES = frozenset({'STOP_MARKET', 'STOP', 'TRAILING_STOP_MARKET', 'TRAILING
 
 
 def parse_open_orders(data):
-    """Открытые ордера -> [{'sym','side','pos_side','type','stop'}] (только в памяти). Стоп-лосс = условный ордер типа STOP*."""
+    """未结订单 -> [{'sym','side','pos_side','type','stop'}]（仅在内存中）。 止损 = STOP* 类型的条件指令。"""
     rows = data if isinstance(data, list) else (data or {}).get('orders', []) if isinstance(data, dict) else []
     out = []
     for o in rows:
@@ -187,7 +187,7 @@ def parse_fills(data):
 
 
 def closing_orders(fills, since_ms=0):
-    """Закрывающие ордера = ордера, у чьих исполнений realizedPnl != 0."""
+    """平仓订单 = 执行已实现的订单Pnl != 0。"""
     ids = set()
     for x in fills:
         if _f(x.get('realizedPnl')) != 0 and int(_f(x.get('time'), 0)) >= since_ms:
@@ -203,8 +203,8 @@ def parse_date_ms(text):
 
 
 def peak_from_income(equity, unrealized, rows):
-    """Пик эквити за окно истории дохода (только в памяти): кривая = кумулятив REALIZED_PNL+TRADING_FEE+FUNDING_FEE
-    (переводы/депозиты не учитываются), текущая точка = сумма + нереализованный PnL. peak = equity + (max − текущая)."""
+    """巅峰 权益 每个盈利历史窗口（仅限内存）：曲线 = 累计 REALIZED_PNL+TRADING_FEE+FUNDING_FEE
+    （翻译/本金 不考虑），当前点 = 金额 + 未实现盈亏。 peak = equity + (max − current)."""
     trade = sorted(((int(_f(r.get('time'), 0)), _f(r.get('income'))) for r in rows
                     if r.get('incomeType') in ('REALIZED_PNL', 'TRADING_FEE', 'FUNDING_FEE')), key=lambda x: x[0])
     cum, top = 0.0, 0.0
@@ -216,9 +216,9 @@ def peak_from_income(equity, unrealized, rows):
 
 
 def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
-    """Моментальный снимок аккаунта (только в памяти). Каждая часть независима и может не получиться.
+    """Account snapshot (in memory only). Each part is independent and may not work.
 
-    {'ok': bool, 'reason': str|None, 'parts': {'balance','positions','pnl','history'} -> 'ok'|код,
+    {'ok': bool, 'reason': str|None, 'parts': {'balance','positions','pnl','history'} ->“好的”|代码，
      'equity','open_symbols','pnl_today','closed_trades'}"""
     out = {'ok': False, 'reason': None, 'parts': {}, 'equity': None, 'open_symbols': None, 'pnl_today': None, 'open_orders': None,
            'unrealized': None, 'closed_trades': None, 'pnl_prev': None, 'pnl_since': None,
@@ -229,7 +229,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
     key, secret = (env.get('BINGX_API_KEY') or '').strip(), (env.get('BINGX_SECRET_KEY') or '').strip()
     if client is None:
         if not key or not secret:
-            out['reason'] = 'нет ключей BINGX_API_KEY/BINGX_SECRET_KEY'
+            out['reason'] = 'no BINGX_API_KEY/BINGX_SECRET_KEY keys'
             return out
         client = Client(key, secret, timeout=float(cfg.get('timeout_s', 10)), max_calls=int(cfg.get('max_calls', 16)))
     day0 = now_ms // DAY_MS * DAY_MS
@@ -249,7 +249,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
     if cfg.get('use_equity', True) or cfg.get('need_balance_parts'):
         raw_bal = part('balance', lambda: client.get('/openApi/swap/v2/user/balance'))
         out['equity'] = parse_equity(raw_bal) if raw_bal is not None else None
-        out['balance_raw'] = raw_bal                              # только в памяти (сводка по счёту)
+        out['balance_raw'] = raw_bal                              # only in memory (account summary)
         if out['parts'].get('balance') == 'ok' and out['equity'] is None:
             out['parts']['balance'] = 'no_equity'
     if cfg.get('use_positions_filter', True) or cfg.get('use_daily_pnl', True):
@@ -257,9 +257,9 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
         if raw_pos is not None:
             out['open_symbols'], out['unrealized'] = parse_positions(raw_pos)
             out['positions'] = parse_positions_detail(raw_pos)
-            out['positions_raw'] = raw_pos                        # только в памяти (сводка по счёту)
+            out['positions_raw'] = raw_pos                        # only in memory (account summary)
 
-    if cfg.get('watch_orders') and out['positions']:             # стоп-лосс виден только в открытых ордерах (GET, только в памяти)
+    if cfg.get('watch_orders') and out['positions']:             # 止损 仅在未结订单中可见（GET，仅在内存中）
         raw_ord = part('orders', lambda: client.get('/openApi/swap/v2/trade/openOrders'))
         if raw_ord is not None:
             out['open_orders'] = parse_open_orders(raw_ord)
@@ -277,7 +277,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
 
     def history():
         since = max(parse_date_ms(cfg.get('count_trades_since', '')), now_ms - 85 * DAY_MS)
-        # окно для портфеля шире «с даты старта»: минимум portfolio_lookback_days (чтобы видеть вход открытых позиций)
+        # 投资组合窗口“从开始日期”更宽：最小投资组合回顾天数（以查看 入场 空缺职位）
         start = max(now_ms - 85 * DAY_MS, min(since, now_ms - int(cfg.get('portfolio_lookback_days', 7)) * DAY_MS))
         total, t, seen_ids = set(), start, set()
         while t < now_ms:
@@ -308,7 +308,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
             since_ms = parse_date_ms(cfg.get('count_trades_since', ''))
             n_closed = sum(1 for tr in trs if tr['closed'] and (tr['exit_t'] or 0) >= since_ms)
             if n_closed or not out['closed_trades']:
-                out['closed_trades'] = n_closed          # число реальных закрытых сделок (а не ордеров) для разгона риска
+                out['closed_trades'] = n_closed          # number of real closed trades (not orders) for 起步期 风险
         except Exception:
             out['trades'] = None
 
@@ -323,13 +323,13 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
             if t < hi:
                 sleep(0.25)
         return total
-    if report_days and cfg.get('use_daily_pnl', True):          # только когда в этом запуске уходит суточный отчёт
+    if report_days and cfg.get('use_daily_pnl', True):          # only when the daily report goes off in this run
         out['pnl_prev'] = part('report_pnl', lambda: income_sum(day0 - int(report_days) * DAY_MS, day0 - 1))
         since = parse_date_ms(cfg.get('count_trades_since', ''))
         if since and out['pnl_prev'] is not None:
             out['pnl_since'] = part('report_total', lambda: income_sum(since, day0 - 1))
     if cfg.get('peak_lookback_days') and out['equity'] is not None:
-        # пик торговой кривой — только в памяти (никуда не пишется): из REALIZED_PNL+комиссий+funding без переводов
+        # 交易曲线的峰值 - 仅在内存中（未写入任何地方）：来自 REALIZED_PNL+佣金+资金，无需转账
         lo = max(parse_date_ms(cfg.get('count_trades_since', '')), now_ms - int(cfg['peak_lookback_days']) * DAY_MS)
 
         def income_rows():
@@ -346,8 +346,8 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
         if rows is not None:
             out['peak_equity'] = peak_from_income(out['equity'], out['unrealized'] or 0.0, rows)
     if cfg.get('net_pnl_since') and out.get('ok', True) is not None:
-        # чистый реализованный результат с даты старта счёта — только в памяти (никуда не пишется):
-        # REALIZED_PNL + комиссии + funding, переводы не учитываются. Наружу отдаётся только знак (см. public_signals).
+        # 从帐户开始日期起的净实现结果 - 仅在内存中（不写入任何地方）：
+        # REALIZED_PNL + 佣金 + 资金，不考虑转账。外面只有标志可见（参见 public_signals）。
         lo = parse_date_ms(cfg.get('count_trades_since', ''))
 
         def net_rows():
@@ -373,7 +373,7 @@ def snapshot(cfg, env, now_ms, client=None, sleep=time.sleep, report_days=0):
 
 
 def status_line(snap):
-    """Безопасная строка для публичного лога: без значений."""
+    """Safe string for public log: no values."""
     if snap.get('ok') and not snap.get('reason'):
         return 'account: ok'
     if snap.get('ok'):

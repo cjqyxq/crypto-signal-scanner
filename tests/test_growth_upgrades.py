@@ -1,5 +1,5 @@
-"""Рост депозита: ступени риска от эквити (+просадка, потолок 3%), ранний 2% для OI A, пирамидинг-подсказка,
-трейлинг остатка (симуляция + подсказка в наблюдении), лимитный вход с maker-комиссией."""
+"""成长 本金: 风险等级从 权益 (+回撤，上限 3%），OI A 早期 2%，金字塔提示，
+尾随余数（模拟+观察提示），极限 入场 与制造商佣金。"""
 import io
 import json
 import tempfile
@@ -36,10 +36,10 @@ class TierTests(unittest.TestCase):
         self.assertEqual(ps.equity_tier(ET, 151.0, 151.0)['risk'], 3.0)
 
     def test_drawdown_steps_down_one_tier(self):
-        t = ps.equity_tier(ET, 160.0, 160.0 / 0.84)            # просадка 16% от пика
+        t = ps.equity_tier(ET, 160.0, 160.0 / 0.84)            # 回撤 峰值的 16%
         self.assertEqual((t['risk'], t['stepped_down']), (2.5, True))
-        self.assertEqual(ps.equity_tier(ET, 160.0, 160.0 / 0.86)['risk'], 3.0)   # 14% — без понижения
-        self.assertEqual(ps.equity_tier(ET, 90.0, 200.0)['risk'], 2.0)           # ниже нижней не бывает
+        self.assertEqual(ps.equity_tier(ET, 160.0, 160.0 / 0.86)['risk'], 3.0)   # 14% - 没有减少
+        self.assertEqual(ps.equity_tier(ET, 90.0, 200.0)['risk'], 2.0)           # 没有比下一个更低的了
 
     def test_unknown_peak_means_lowest_tier_and_disabled_is_none(self):
         t = ps.equity_tier(ET, 300.0, None)
@@ -50,18 +50,18 @@ class TierTests(unittest.TestCase):
     def test_peak_from_income_ignores_transfers(self):
         rows = [{'incomeType': 'REALIZED_PNL', 'income': '10', 'time': 1}, {'incomeType': 'TRADING_FEE', 'income': '-1', 'time': 2},
                 {'incomeType': 'TRANSFER', 'income': '500', 'time': 3}, {'incomeType': 'REALIZED_PNL', 'income': '-20', 'time': 4}]
-        # кривая: 10, 9, −11 → пик 10, текущая −11 (+0 нереализ.) → peak = equity + 21
+        # 曲线：10, 9, −11 → 峰值 10，当前 −11（+0 未实现）→ 峰值 = 权益 + 21
         self.assertAlmostEqual(ba.peak_from_income(100.0, 0.0, rows), 121.0)
         self.assertAlmostEqual(ba.peak_from_income(100.0, 0.0, []), 100.0)
 
     def test_full_stage_signal_uses_tier_and_shows_it(self):
         (notes, rep), st, root = prep([row()], acct(equity=200.0, closed_trades=12, peak_equity=200.0))
         text = notes[0][1]
-        self.assertIn('риск с комиссией $6.00 (3.00%)', text)
-        self.assertIn('ступень 3%', text)
+        self.assertIn('含费风险 $6.00 (3.00%)', text)
+        self.assertIn('风险档 3%', text)
         (notes, rep), st, root = prep([row()], acct(equity=120.0, closed_trades=12, peak_equity=120.0))
-        self.assertIn('риск с комиссией $3.00 (2.50%)', notes[0][1])
-        self.assertIn('ступень 2.5%', notes[0][1])
+        self.assertIn('含费风险 $3.00 (2.50%)', notes[0][1])
+        self.assertIn('风险档 2.5%', notes[0][1])
 
     def test_tier_not_leaked_to_public_files(self):
         (notes, rep), st, root = prep([row()], acct(equity=200.0, closed_trades=12, peak_equity=230.0))
@@ -69,15 +69,15 @@ class TierTests(unittest.TestCase):
         with open(latest, encoding='utf-8') as f:
             txt = f.read()
         self.assertNotIn('"tier', txt)
-        self.assertNotIn('ступень', txt)
+        self.assertNotIn('步骤', txt)
         self.assertNotIn('230', txt)
         self.assertEqual(json.loads(txt)['risk_stage']['cap'], 2.0)
         self.assertNotIn('peak', json.dumps(st, default=str))
 
     def test_ramp_keeps_ramp_rules(self):
         (notes, rep), st, root = prep([row()], acct(equity=200.0, closed_trades=3, peak_equity=200.0))
-        self.assertIn('риск с комиссией $2.00 (1.00%)', notes[0][1])
-        self.assertNotIn('ступень', notes[0][1])
+        self.assertIn('含费风险 $2.00 (1.00%)', notes[0][1])
+        self.assertNotIn('步骤', notes[0][1])
 
     def test_hard_cap_includes_streak(self):
         self.assertEqual(ps.boosted_risk(3.0, ps.DEFAULTS['streak_boost'], cap=3.0), 3.0)
@@ -85,7 +85,7 @@ class TierTests(unittest.TestCase):
         s = dict(NO_LIMIT, streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=True))
         with mock.patch.object(ps, 'streak_info', return_value={'active': True, 'n': 3}):
             (notes, rep), st, root = prep([row()], acct(equity=120.0, closed_trades=12, peak_equity=120.0), settings=s)
-        self.assertIn('(3.00%)', notes[0][1])                   # 2.5% × 1.5 = 3.75% → потолок 3%
+        self.assertIn('(3.00%)', notes[0][1])                   # 2.5% × 1.5 = 3.75% → 3%上限
 
     def test_low_priority_stays_1pct(self):
         s = dict(NO_LIMIT, streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=True))
@@ -94,7 +94,7 @@ class TierTests(unittest.TestCase):
         with mock.patch.object(ps, 'grade_signal', return_value={'grade': 'A', 'score': 8, 'parts': {}}), \
                 mock.patch.object(ps, 'streak_info', return_value={'active': True, 'n': 3}):
             (notes, rep), st, root = prep([r], acct(equity=200.0, closed_trades=12, peak_equity=200.0), settings=s)
-        self.assertIn('вес 0.5% риска', notes[0][1])            # ступень 3% и бонус серии не поднимают выше 0.5%
+        self.assertIn('权重 0.5% 风险', notes[0][1])            # 等级3%，连胜奖金不超过0.5%
         sent = [v for v in st['public_signals']['sent'].values() if v['strategy'] == VWAP_LP]
         self.assertLessEqual(sent[0]['risk_pct'], 0.5 + 1e-9)
 
@@ -115,19 +115,19 @@ class EarlyOiTests(unittest.TestCase):
             (notes, rep), st, root = prep([row(strategy=OI)], acct(equity=200.0, closed_trades=6, peak_equity=200.0))
         self.assertIn('[A]', notes[0][1])
         self.assertIn('(2.00%)', notes[0][1])
-        self.assertIn('ранний полный риск 2%', notes[0][1])
+        self.assertIn('早期全额风险 2%', notes[0][1])
         with mock.patch.object(ps, 'grade_signal', return_value=gA):
             (notes, rep), st, root = prep([row(strategy=OI)], acct(equity=200.0, closed_trades=4, peak_equity=200.0))
-        self.assertIn('(1.00%)', notes[0][1])                   # до 5 сделок — правила разгона
+        self.assertIn('(1.00%)', notes[0][1])                   # 最多 5 笔交易 - 规则 起步期
         with mock.patch.object(ps, 'grade_signal', return_value=gA):
             (notes, rep), st, root = prep([row()], acct(equity=200.0, closed_trades=6, peak_equity=200.0))
-        self.assertIn('(1.00%)', notes[0][1])                   # другие модели — без раннего риска
+        self.assertIn('(1.00%)', notes[0][1])                   # 其他型号 - 无早期风险
 
 
 class LimitEntryTests(unittest.TestCase):
     def test_limit_price_and_offset(self):
         s = dict(ps.DEFAULTS)
-        lim = ps.limit_entry(row(), s)                           # SHORT, без свечей → min 0.05%
+        lim = ps.limit_entry(row(), s)                           # 短，无 K线 → min 0.05%
         self.assertAlmostEqual(lim['price'], 100.05)
         lim = ps.limit_entry(dict(row(), side='LONG', stop=97.0), s)
         self.assertAlmostEqual(lim['price'], 99.95)
@@ -146,10 +146,10 @@ class LimitEntryTests(unittest.TestCase):
     def test_signal_shows_limit_and_market_fallback(self):
         (notes, rep), st, root = prep([row()], acct(equity=200.0, closed_trades=12, peak_equity=None), settings=SA)
         text = notes[0][1]
-        self.assertIn('лимит post-only 100.05', text)
-        self.assertIn('maker 0.02%', text)
-        self.assertIn('отмена, если не исполнится за 2 св. 1h', text)
-        self.assertIn('По рынку (если лимит не исполнился)', text)
+        self.assertIn('限价单 post-only 100.05', text)
+        self.assertIn('挂单费 0.02%', text)
+        self.assertIn('若 2 根 1h K线内未成交则取消', text)
+        self.assertIn('市价单（若限价未成交）', text)
         self.assertLessEqual(len(text.splitlines()), 18)
 
 
@@ -172,7 +172,7 @@ class TrailingSimTests(unittest.TestCase):
         self.assertEqual(ex.simulate_trail(trade(bars, 2, net_r=-0.1), bars), (-0.1, True, bars[-1]['t'] + H1, False))
 
     def test_runner_survives_time_exit_and_trails(self):
-        # +1R на баре 1, журнал закрыл бы по времени на баре 2; рост до 110, затем откат — выход по трейлу
+        # 第 1 小节 +1R，杂志将在第 2 小节准时关闭；升至110，然后回滚- 出场 沿着小路
         bars = [bar(0, 100, 100.5, 99.5, 100), bar(1, 100, 102.2, 100, 102)]
         p = 102.0
         for i in range(2, 20):
@@ -183,7 +183,7 @@ class TrailingSimTests(unittest.TestCase):
             bars.append(bar(i, p + 1.0, p + 1.1, p - 0.2, p))
         r, done, exit_ms, ran = ex.simulate_trail(trade(bars, 3), bars, None, {'atr_mult': 2.0, 'atr_period': 5})
         self.assertTrue(done and ran)
-        self.assertGreater(exit_ms, bars[2]['t'] + H1)           # не закрылся по времени журнала
+        self.assertGreater(exit_ms, bars[2]['t'] + H1)           # 没有根据日志时间关闭
         rb = ex.simulate(dict(trade(bars[:3], 3)), bars[:3], 'partial_be')
         self.assertGreater(r, rb)
         self.assertGreater(r, 1.5)
@@ -196,7 +196,7 @@ class TrailingSimTests(unittest.TestCase):
 
     def test_be_floor_and_trail_stop_helper(self):
         self.assertEqual(ex.trail_stop(110, 2, 1, 2.0, 100.1), 106)
-        self.assertEqual(ex.trail_stop(101, 2, 1, 2.0, 100.1), 100.1)    # не хуже БУ
+        self.assertEqual(ex.trail_stop(101, 2, 1, 2.0, 100.1), 100.1)    # 没有更糟 保本
         self.assertEqual(ex.trail_stop(90, 2, -1, 2.0, 99.9), 94)
 
     def test_account_modes_marks_runner_and_closes_later(self):
@@ -206,7 +206,7 @@ class TrailingSimTests(unittest.TestCase):
         v = {'grade': 'A', 'risk_pct': 1.0, 'stage': 'full'}
         ps.account_modes(v, t, {('XRP', '1h'): bars}, dict(ps.DEFAULTS))
         self.assertEqual((v['status'], v['exit_mode']), ('runner', 'partial_trail'))
-        bars2 = bars + [bar(3, 102.8, 102.9, 99.0, 99.5)]      # откат к БУ → раннер закрыт
+        bars2 = bars + [bar(3, 102.8, 102.9, 99.0, 99.5)]      # 回滚到 保本 → 流道关闭
         book = {'x': dict(v, symbol='XRP')}
         ps.update_outcomes(book, {'x': t}, NOW, {('XRP', '1h'): bars2}, dict(ps.DEFAULTS))
         self.assertEqual(book['x']['status'], 'closed')
@@ -228,22 +228,22 @@ def sorder(price, side='LONG'):
 class PyramidHintTests(unittest.TestCase):
     def test_add_size_keeps_total_risk(self):
         p = wpos()
-        add = pw.pyramid_add(p, 104.0, 2.0, 100.0)               # R=2, стоп в БУ, цена +2R
-        self.assertAlmostEqual(add, 0.5)                         # 0.5 × (104−100) = 2 = исходный риск
+        add = pw.pyramid_add(p, 104.0, 2.0, 100.0)               # R=2, 止损在 保本，价格+2R
+        self.assertAlmostEqual(add, 0.5)                         # 0.5 × (104−100) = 2 = 初始风险
         self.assertAlmostEqual(add * (104.0 - 100.0) - 1.0 * (100.0 - 100.0), 2.0)
-        self.assertAlmostEqual(pw.pyramid_add(p, 102.0, 2.0, 100.0), 1.0)    # цена +1R → тот же объём
+        self.assertAlmostEqual(pw.pyramid_add(p, 102.0, 2.0, 100.0), 1.0)    # 价格+1R→同量
         ps_ = wpos(side='SHORT', entry=100.0)
         self.assertAlmostEqual(pw.pyramid_add(ps_, 98.0, 2.0, 100.0), 1.0)
 
     def test_hint_conditions(self):
         cfg = dict(pw.DEFAULT)
         self.assertEqual(pw.pyramid_hint(wpos(), 102.0, 2.0, 100.0, cfg)[0], 'pyramid')
-        self.assertIn('тем же объёмом', pw.pyramid_hint(wpos(), 102.0, 2.0, 100.0, cfg)[1])
-        self.assertIsNone(pw.pyramid_hint(wpos(), 101.0, 2.0, 100.0, cfg))   # ещё не +1R
-        self.assertIsNone(pw.pyramid_hint(wpos(), 102.0, 2.0, 99.0, cfg))    # стоп не в БУ
+        self.assertIn('可加仓相同规模', pw.pyramid_hint(wpos(), 102.0, 2.0, 100.0, cfg)[1])
+        self.assertIsNone(pw.pyramid_hint(wpos(), 101.0, 2.0, 100.0, cfg))   # 还没有+1R
+        self.assertIsNone(pw.pyramid_hint(wpos(), 102.0, 2.0, 99.0, cfg))    # 止损 不在 保本
         self.assertIsNone(pw.pyramid_hint(wpos(), 102.0, 2.0, 100.0, dict(cfg, pyramid_hint=False)))
         self.assertLessEqual(float(pw.pyramid_hint(wpos(), 110.0, 2.0, 100.0, dict(cfg, max_add_fraction=0.1))[1]
-                                   .split('до ')[1].split(' ')[0]), 0.1)
+                                   .split('最多 ')[1].split(' ')[0]), 0.1)
 
     def test_run_once_per_position_and_shares_cap(self):
         sent = {'s1': {'symbol': 'BTC', 'side': 'LONG', 'entry': 100.0, 'stop': 98.0, 'ts': NOW - H1, 'status': 'closed'}}
@@ -258,7 +258,7 @@ class PyramidHintTests(unittest.TestCase):
         st2 = {'public_signals': {'pos_watch': {'day': '2027-01-15', 'n': 6}}}
         st2['public_signals']['pos_watch']['day'] = pw.datetime.fromtimestamp(NOW / 1000, pw.timezone.utc).strftime('%Y-%m-%d')
         notes3, _ = pw.run(st2, acc, {'position_watch': {}}, fetch, {'BINGX_SECRET_KEY': 'x'}, NOW, sent)
-        self.assertEqual(notes3, [])                              # дневной лимит 6 общий
+        self.assertEqual(notes3, [])                              # 每日限额 共 6 个
 
 
 class TrailHintTests(unittest.TestCase):
@@ -267,13 +267,13 @@ class TrailHintTests(unittest.TestCase):
 
     def test_trail_level_and_step(self):
         p = wpos(opened=NOW - 20 * H1)
-        bars = self.kl([101 + i * 0.5 for i in range(20)], p['opened'])     # лучшая 110.5, ATR ≈ 2
+        bars = self.kl([101 + i * 0.5 for i in range(20)], p['opened'])     # 最佳110.5，ATR ≈ 2
         cond, text = pw.trail_hint(p, bars, 2.0, 100.0, {'atr_mult': 2.0, 'atr_period': 14, 'alert_step_r': 0.5})
         self.assertTrue(cond.startswith('trail:'))
-        self.assertIn('трейлинг-стоп можно подтянуть', text)
-        lvl = float(text.split('до ')[1].split(' ')[0])
+        self.assertIn('移动止损可上移至', text)
+        lvl = float(text.split('可上移至 ')[1].split(' ')[0])
         self.assertGreater(lvl, 105.0)
-        self.assertIsNone(pw.trail_hint(p, bars, 2.0, lvl - 0.5, {'atr_mult': 2.0}))   # сдвиг < 0.5R — молчим
+        self.assertIsNone(pw.trail_hint(p, bars, 2.0, lvl - 0.5, {'atr_mult': 2.0}))   # 移位 < 0.5R - 保持安静
 
     def test_no_hint_before_1r(self):
         p = wpos(opened=NOW - 20 * H1)
@@ -293,7 +293,7 @@ class TrailHintTests(unittest.TestCase):
         notes, _ = pw.run({}, acc, {'position_watch': {}, 'trailing_runner': ps.DEFAULTS['trailing_runner']}, fetch,
                           {'BINGX_SECRET_KEY': 'x'}, NOW, None)
         self.assertTrue(any('📈' in t for _, t in notes))
-        self.assertTrue(all('/quote/' in u for u in calls))     # только публичные GET котировок
+        self.assertTrue(all('/quote/' in u for u in calls))     # 仅公开 GET 报价
         notes2, _ = pw.run({}, acc, {'position_watch': {}, 'trailing_runner': dict(ps.DEFAULTS['trailing_runner'], enabled=False)},
                            fetch, {'BINGX_SECRET_KEY': 'x'}, NOW, None)
         self.assertFalse(any('📈' in t for _, t in notes2))
@@ -309,7 +309,7 @@ class DefaultsTests(unittest.TestCase):
         self.assertEqual(s['limit_entry']['maker_fee_pct'], 0.02)
         for k in ('equity_tiers', 'early_full_risk', 'trailing_runner', 'limit_entry'):
             self.assertTrue(s[k]['enabled']) if k not in ('equity_tiers', 'early_full_risk') else self.assertFalse(s[k]['enabled'])
-        self.assertEqual(s['low_priority_models'][VWAP_LP], 0.5)   # с 12.12.2026 вес ROLLING_VWAP 0.5%
+        self.assertEqual(s['low_priority_models'][VWAP_LP], 0.5)   # 自2026年12月12日起权重ROLLING_VWAP 0.5%
         self.assertEqual(s['b_short_transition']['risk_cap_pct'], 1.0)
         self.assertEqual(s['leverage']['max_by_grade'], {'A': 10, 'B': 5, 'C': 5})
 

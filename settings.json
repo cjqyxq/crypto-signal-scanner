@@ -1,5 +1,5 @@
 {
-  "_comment": "Настройки публичной версии (полу-live: сигналы торговые, но бот ордера не ставит). Любое значение можно переопределить переменной окружения (см. public_signals.py). Отсутствующий ключ берётся из DEFAULTS в public_signals.py. risk_ramp: пока закрыто < trades_threshold live-сигналов, все риски × factor.",
+  "_comment": "公开版设置（半 live：信号可交易，但机器人不下单）。任何值都可以用环境变量覆盖（见 public_signals.py）。缺失的键取自 public_signals.py 中的 DEFAULTS。risk_ramp：在 live 信号已平仓数 < trades_threshold 之前，所有风险 × factor。",
   "active_models": [
     "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
     "MTF_LAB_WEEKLY_FLIP_SHORT_1H",

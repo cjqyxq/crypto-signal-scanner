@@ -6,8 +6,8 @@ import public_signals as ps
 H = 3_600_000
 H4 = 4 * H
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H if (DAY := ps.DAY_MS) else 0
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))   # тесты по умолчанию — полный этап   # легаси-тесты старой схемы риска; новая схема — tests/test_risk_stages.py
-# легаси-тесты: рыночный вход и без ступеней эквити (новые функции покрыты в test_growth_upgrades.py)
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))   # 默认测试 - 旧风险方案的全阶段遗留测试；新方案-tests/test_risk_stages.py
+# 遗留测试：市场 入场 并且没有步骤 权益 （新功能包含在 test_growth_upgrades.py 中）
 S = dict(S, limit_entry=dict(ps.DEFAULTS['limit_entry'], enabled=False), equity_tiers=dict(ps.DEFAULTS['equity_tiers'], enabled=False))
 
 
@@ -32,18 +32,18 @@ class SizingTests(unittest.TestCase):
     def test_basic_sizing_matches_formula(self):
         z = ps.size_position(100.0, 103.0, 'SHORT', S, None)
         self.assertIsNone(z['skip'])
-        self.assertAlmostEqual(z['risk_usd'], 1.6)             # 2% от $80
+        self.assertAlmostEqual(z['risk_usd'], 1.6)             # 80 美元起 2%
         self.assertAlmostEqual(z['notional'], 1.6 / (0.03 + 0.002), places=1)
         self.assertAlmostEqual(z['margins'][5], z['notional'] / 5, places=1)
-        self.assertEqual(list(z['margins']), [5])              # показывается только плечо 5x
+        self.assertEqual(list(z['margins']), [5])              # 仅显示 杠杆 5x
         self.assertFalse(z['capped'])
 
     def test_over_max_leverage_is_skipped(self):
-        z = ps.size_position(100.0, 100.5, 'SHORT', dict(S, risk_pct=10), None)   # риск 10% и узкий стоп -> ~14x
+        z = ps.size_position(100.0, 100.5, 'SHORT', dict(S, risk_pct=10), None)   # 风险10%且范围缩小 止损 -> ~14x
         self.assertEqual(z['skip'], 'NEEDS_OVER_MAX_LEVERAGE')
 
     def test_position_capped_at_deposit_times_5(self):
-        z = ps.size_position(100.0, 102.0, 'SHORT', dict(S, risk_pct=12), None)   # по плану ~5.5x -> режем до 5x
+        z = ps.size_position(100.0, 102.0, 'SHORT', dict(S, risk_pct=12), None)   # 根据计划 ~5.5x -> 削减至 5x
         self.assertIsNone(z['skip'])
         self.assertTrue(z['capped'])
         self.assertAlmostEqual(z['notional'], 80 * 5, places=1)
@@ -59,7 +59,7 @@ class SizingTests(unittest.TestCase):
 
     def test_bingx_min_order_and_rounding(self):
         c = {'min_qty': 50.0, 'min_usdt': 2.0, 'qty_precision': 0}
-        z = ps.size_position(1.0, 1.03, 'SHORT', S, c)       # ~50 монет -> ок по минимуму / округление вниз
+        z = ps.size_position(1.0, 1.03, 'SHORT', S, c)       # ~50 个硬币 -> 至少可以/向下舍入
         self.assertTrue(z['skip'] in (None, 'BELOW_BINGX_MIN'))
         c2 = {'min_qty': 1000.0, 'min_usdt': 2.0, 'qty_precision': 0}
         self.assertEqual(ps.size_position(1.0, 1.03, 'SHORT', S, c2)['skip'], 'BELOW_BINGX_MIN')
@@ -89,9 +89,9 @@ class PrepareTests(unittest.TestCase):
         (notes, rep), st = self.run_prepare([row()])
         self.assertEqual(len(notes), 1)
         text = notes[0][1]
-        for part in ('🔴 ТОРГОВЫЙ СИГНАЛ [B] — SHORT', 'DOGE-USDT', 'OI_PRICE_EXPANSION_PROXY_SHORT_1H', 'Стоп: 103',
-                     '3.00%', 'Тейк: 94', 'RR 2.0', 'позиция $50.00 (0.5 DOGE)', 'маржа 5× $10.00',
-                     'риск с комиссией $1.60 (2.00%)', 'вес 2% риска', 'не проверен'):
+        for part in ('🔴 交易信号 [B] — SHORT', 'DOGE-USDT', 'OI_PRICE_EXPANSION_PROXY_SHORT_1H', '止损: 103',
+                     '3.00%', '止盈: 94', 'RR 2.0', '仓位 $50.00 (0.5 DOGE)', '保证金 5× $10.00',
+                     '含费风险 $1.60 (2.00%)', '权重 2% 风险', '未校验'):
             self.assertIn(part, text)
         self.assertNotIn('10×', text)
 
@@ -104,18 +104,18 @@ class PrepareTests(unittest.TestCase):
         state = {'notified': {}}
         (notes, _), state = self.run_prepare([first], state=state)
         self.assertEqual(len(notes), 1)
-        # первая сделка ещё открыта в журнале, пришёл новый сигнал той же пары
+        # 日记中的第一笔交易尚未完成，新的交易已到达 信号 同一对夫妇
         opened = dict(first, status='open')
         second = row(rid='DOGE:second')
         (notes, rep), state = self.run_prepare([opened, second], state=state)
         self.assertEqual(notes, [])
         self.assertEqual(rep['skips_this_run'][0]['reason'], 'DUPLICATE_OPEN_TRADE_SAME_SYMBOL_MODEL')
-        # после закрытия — можно снова
+        # 关闭后 - 您可以再次
         closed = dict(first, status='closed')
         third = row(rid='DOGE:third')
         (notes, rep), state = self.run_prepare([closed, third], state=state)
         self.assertEqual(len(notes), 1)
-        # другая монета той же модели не блокируется
+        # 相同型号的另一枚硬币不会被阻止
         other = row(rid='SOL:one', symbol='SOL')
         (notes, rep), state = self.run_prepare([opened, other], state=state)
         self.assertEqual(len(notes), 1)
@@ -130,10 +130,10 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(rep['skips_this_run'][0]['reason'], 'BTC_4H_UNKNOWN_SHORT')
 
     def test_btc_transition_allows_short(self):
-        # с 11.12.2026 шорт в режиме TRANSITION разрешён (блок только UNKNOWN)
+        # 从 12/11/2026 空单(SHORT) 在 TRANSITION 模式下启用（仅 UNKNOWN 块）
         self.assertEqual(ps.DEFAULTS['block_btc_4h_regimes_short'], ['UNKNOWN'])
         (notes, rep), st = self.run_prepare([row(rid='aTRANSITION')], regime='TRANSITION')
-        # фильтр режима больше не отклоняет шорт в TRANSITION (дальше может сработать грейд: TRANSITION даёт 0 баллов режима)
+        # 过滤 模式不再拒绝 空单(SHORT) 在 TRANSITION （那么它可能会起作用 评级：TRANSITION 给出 0 模式点）
         reasons = [x['reason'] for x in rep['skips_this_run']]
         self.assertNotIn('BTC_4H_TRANSITION_SHORT', reasons)
 
@@ -149,9 +149,9 @@ class PrepareTests(unittest.TestCase):
             (notes, rep), st = self.run_prepare([r], regime=regime)
             self.assertEqual(len(notes), 1 if ok else 0, regime)
             if ok:
-                self.assertIn('ТОРГОВЫЙ СИГНАЛ [B] — LONG', notes[0][1])
+                self.assertIn('交易信号 [B] — LONG', notes[0][1])
                 self.assertIn('🟢', notes[0][1])
-                self.assertIn('вес 1.5% риска', notes[0][1])
+                self.assertIn('权重 1.5% 风险', notes[0][1])
             else:
                 self.assertEqual(rep['skips_this_run'][0]['reason'], f'BTC_4H_{regime}_LONG')
 
@@ -165,7 +165,7 @@ class PrepareTests(unittest.TestCase):
         (notes, rep), st = self.run_prepare([row(stop=101.5)])      # 1.5% < 2%
         self.assertEqual(notes, [])
         self.assertTrue(rep['skips_this_run'][0]['reason'].startswith('STOP_1.50PCT_BELOW_2PCT'))
-        (notes, rep), st = self.run_prepare([row(stop=102.0, rid='x2')])   # ровно 2% проходит
+        (notes, rep), st = self.run_prepare([row(stop=102.0, rid='x2')])   # 正好 2% 通过
         self.assertEqual(len(notes), 1)
 
     def test_no_duplicate_after_sent(self):
@@ -191,18 +191,18 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(sum(1 for x in rep['skips_this_run'] if x['reason'].startswith('MAX_SIGNALS')), 4)
         st['notified'][caps[0]] = NOW
         (notes2, rep2), st = self.run_prepare([row(rid='late', symbol='LATE')], state=st)
-        self.assertEqual(notes2, [])        # новых сигналов и повторного уведомления нет
+        self.assertEqual(notes2, [])        # 新的 信号 并且没有进一步的通知
 
     def test_cap_yields_to_higher_weight_models(self):
         st = {'notified': {}, 'public_signals': {'sent': {**closed_entries(SHORT_A, [1.0, -0.5] * 6, prefix='a'),
                                                           **closed_entries(SHORT_B, [2.0, -0.5] * 6, prefix='b')},
                                                  'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
         filler = {f'f{i}': {'ts': NOW - H, 'strategy': SHORT_A, 'symbol': f'F{i}', 'risk_pct': 1.5, 'status': 'closed',
-                            'r': 0.0, 'closed_ms': NOW - H} for i in range(2)}        # 2 сигнала из 4 уже ушли сегодня
+                            'r': 0.0, 'closed_ms': NOW - H} for i in range(2)}        # 2 信号 今天已有 4 人离开
         st['public_signals']['sent'].update(filler)
         rows = [row(strategy=SHORT_A, symbol='AAA', rid='a'), row(strategy=SHORT_B, symbol='BBB', rid='b'),
                 row(strategy=SHORT_A, symbol='CCC', rid='c')]
-        (notes, rep), st = self.run_prepare(rows, state=st)      # осталось 2 места из 4
+        (notes, rep), st = self.run_prepare(rows, state=st)      # 4 个名额中还剩 2 个名额
         self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], ['PUBLIC_SIGNAL:b', 'PUBLIC_SIGNAL:a'])
 
     def test_daily_loss_guard_halts_and_notifies_once(self):
@@ -217,10 +217,10 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], [])
         halt = [k for k, _ in notes if k.startswith('PUBLIC_HALT:')]
         self.assertEqual(len(halt), 1)
-        st['notified'][halt[0]] = NOW       # как будто отправлено
+        st['notified'][halt[0]] = NOW       # 就像发送一样
         (notes2, rep2), st = self.run_prepare([row(rid='new2', symbol='XYZ')], state=st, paper_extra=closed,
                                               settings=dict(S, max_signals_per_day=10))
-        self.assertEqual(notes2, [])       # повторное уведомление не приходит
+        self.assertEqual(notes2, [])       # 重复通知未到达
 
     def test_loss_from_yesterday_does_not_halt(self):
         day0 = NOW // ps.DAY_MS * ps.DAY_MS
@@ -250,7 +250,7 @@ LONG_C = 'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'
 
 
 def closed_entries(model, rs, now=NOW, prefix=None, symbol='ZZ'):
-    """Закрытые отслеживаемые сигналы модели: R-результаты rs, закрытые за последние сутки(ы)."""
+    """封闭履带式 信号 模型：R-结果 rs 最后一天关闭。"""
     out = {}
     for i, r in enumerate(rs):
         out[f'{prefix or model}:{i}'] = {'ts': now - 3 * ps.DAY_MS - (i + 3) * H, 'strategy': model, 'symbol': f'{symbol}{i}',
@@ -271,7 +271,7 @@ class RollingStatsTests(unittest.TestCase):
     def test_fallback_days_when_fewer_than_window(self):
         res = [{'r': -1.0, 'closed_ms': NOW - 20 * ps.DAY_MS}] + [{'r': 2.0, 'closed_ms': NOW - 2 * ps.DAY_MS},
                                                                    {'r': -1.0, 'closed_ms': NOW - H}]
-        st = ps.rolling_stats(res, NOW, self.W)       # старше 14 дней не берётся
+        st = ps.rolling_stats(res, NOW, self.W)       # 超过 14 天的将不予受理
         self.assertEqual((st['n'], st['total_r'], st['pf']), (2, 1.0, 2.0))
         self.assertAlmostEqual(st['avg_r'], 0.5)
 
@@ -317,24 +317,24 @@ class WeightTests(unittest.TestCase):
         w = self.weights(res)
         self.assertTrue(w[SHORT_A]['paused'])
         self.assertEqual(w[SHORT_A]['risk_pct'], 0.0)
-        res14 = self.results(**{SHORT_A: [-1.0] * 10 + [0.5] * 4})     # n=14 — ещё рано
+        res14 = self.results(**{SHORT_A: [-1.0] * 10 + [0.5] * 4})     # n=14 - 现在还早
         self.assertFalse(self.weights(res14)[SHORT_A]['paused'])
 
     def test_unpause_hysteresis(self):
         prev = {SHORT_A: {'paused': True}}
-        mid = self.results(**{SHORT_A: [1.0] * 4 + [-1.0] * 5})          # PF 0.8..1.0 -> остаётся на паузе
+        mid = self.results(**{SHORT_A: [1.0] * 4 + [-1.0] * 5})          # PF 0.8..1.0 -> 保持暂停
         self.assertTrue(self.weights(mid, prev)[SHORT_A]['paused'])
-        ok = self.results(**{SHORT_A: [1.0] * 6 + [-1.0] * 5})           # PF 1.2 >= 1.0 -> снята
+        ok = self.results(**{SHORT_A: [1.0] * 6 + [-1.0] * 5})           # PF 1.2 >= 1.0 -> 已删除
         self.assertFalse(self.weights(ok, prev)[SHORT_A]['paused'])
         self.assertTrue(self.weights(self.results(**{SHORT_A: [-1.0] * 3}), prev)[SHORT_A]['paused'])
 
     def test_weighting_disabled_uses_flat_risk(self):
         s = dict(S, weighting=dict(S['weighting'], enabled=False))
-        self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 1.0}}}, SHORT_A, s)['risk_pct'], 2.0)   # веса выключены -> плоский риск = потолок risk_pct
+        self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 1.0}}}, SHORT_A, s)['risk_pct'], 2.0)   # 减轻重量 -> 平坦风险 = 上限risk_pct
 
 
 class WeightedPrepareTests(PrepareTests):
-    """Наследует хелпер run_prepare; собственные тесты ниже (унаследованные тесты тоже прогоняются повторно)."""
+    """继承run_prepare助手；下面是自己的测试（还有遗留测试 回测 再次）。"""
 
     def state_with(self, **models):
         sent = {}
@@ -348,23 +348,23 @@ class WeightedPrepareTests(PrepareTests):
         w1 = st['public_signals']['weights']
         self.assertEqual(w1['models'][SHORT_A]['n'], 12)
         st['public_signals']['sent'].update(closed_entries(SHORT_A, [-1.0] * 12, prefix='new'))
-        (_, rep), st = self.run_prepare([], state=st)                 # те же сутки — без пересчёта
+        (_, rep), st = self.run_prepare([], state=st)                 # 同一天 - 无需重新计算
         self.assertEqual(st['public_signals']['weights']['models'][SHORT_A]['n'], 12)
         with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
-            ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, NOW + ps.DAY_MS, None, S)   # следующие сутки
+            ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, NOW + ps.DAY_MS, None, S)   # 第二天
         self.assertNotEqual(st['public_signals']['weights']['day'], w1['day'])
         self.assertEqual(st['public_signals']['weights']['models'][SHORT_A]['n'], 20)
 
     def test_priority_marked_and_sized_by_weight(self):
-        st = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})   # B лучший
+        st = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})   # B 最好
         rows = [row(strategy=SHORT_A, symbol='AAA', rid='a'), row(strategy=SHORT_B, symbol='BBB', rid='b')]
         (notes, rep), st = self.run_prepare(rows, state=st)
         text = {k: v for k, v in notes if k.startswith('PUBLIC_SIGNAL')}
-        self.assertIn('⭐ приоритет', text['PUBLIC_SIGNAL:b'])
+        self.assertIn('⭐ 优先', text['PUBLIC_SIGNAL:b'])
         self.assertNotIn('⭐', text['PUBLIC_SIGNAL:a'])
-        self.assertIn('вес 1.5% риска', text['PUBLIC_SIGNAL:a'])
-        self.assertIn('риск с комиссией $1.60 (2.00%)', text['PUBLIC_SIGNAL:b'])
-        self.assertIn('риск с комиссией $1.20 (1.50%)', text['PUBLIC_SIGNAL:a'])
+        self.assertIn('权重 1.5% 风险', text['PUBLIC_SIGNAL:a'])
+        self.assertIn('含费风险 $1.60 (2.00%)', text['PUBLIC_SIGNAL:b'])
+        self.assertIn('含费风险 $1.20 (1.50%)', text['PUBLIC_SIGNAL:a'])
 
     def test_higher_weight_sent_first_and_preferred_when_room_for_one(self):
         st = self.state_with(**{SHORT_A: [1.0, -0.5] * 6, SHORT_B: [2.0, -0.5] * 6})
@@ -382,12 +382,12 @@ class WeightedPrepareTests(PrepareTests):
         self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL')], [])
         self.assertIn('p1', st['public_signals']['virtual'])
         self.assertTrue(rep['weights']['models'][SHORT_A]['paused'])
-        # виртуальный сигнал закрылся в плюс -> учитывается в результатах
+        # 虚拟的 信号 以正值收盘 -> 已在结果中考虑在内
         closed = row(strategy=SHORT_A, rid='p1', status='closed')
         closed.update(net_r=1.9, exit_ms=NOW - 1000)
         (notes, rep), st = self.run_prepare([closed], state=st)
         self.assertEqual(st['public_signals']['virtual']['p1']['r'], 1.9)
-        # много выигрышей -> на следующие сутки скользящий PF >= 1.0, пауза снимается
+        # 很多奖金 -> 第二天移动 PF >= 1.0，暂停被删除
         st['public_signals']['sent'] = closed_entries(SHORT_A, [1.5] * 15, prefix='rec')
         with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
             ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, NOW + ps.DAY_MS, None, S)
@@ -404,11 +404,11 @@ class WeightedPrepareTests(PrepareTests):
 
     def test_capped_signal_shows_lower_risk_and_guard_counts_real_risk(self):
         s = dict(S, risk_pct=12, weighting=dict(S['weighting'], default_risk_pct_other=12.0), max_signals_per_day=4)
-        r = row(stop=102.0, take=96.0, rid='cap')           # по плану 5.5x -> режем до 5x
+        r = row(stop=102.0, take=96.0, rid='cap')           # 根据计划 5.5x -> 削减至 5x
         (notes, rep), st = self.run_prepare([r], settings=s)
         text = notes[0][1]
-        self.assertIn('Позиция ограничена плечом 5×', text)
-        self.assertIn('риск с комиссией $8.80 (11.00%)', text)
+        self.assertIn('仓位受杠杆 5×', text)
+        self.assertIn('含费风险 $8.80 (11.00%)', text)
         self.assertAlmostEqual(st['public_signals']['sent']['cap']['risk_pct'], 11.0, places=2)
 
     def test_weights_recomputed_when_settings_change_and_never_above_cap(self):
@@ -416,19 +416,19 @@ class WeightedPrepareTests(PrepareTests):
                                                  'weights': {'day': ps.datetime.fromtimestamp(NOW / 1000, ps.timezone.utc).strftime('%Y-%m-%d'),
                                                              'models': {SHORT_A: {'risk_pct': 3.0, 'n': 0, 'paused': False,
                                                                                   'priority': False}}}}}
-        (notes, rep), st = self.run_prepare([row()], state=st)      # старые веса (2%) с другими настройками -> пересчёт
+        (notes, rep), st = self.run_prepare([row()], state=st)      # 具有不同设置的旧权重 (2%) -> 重新计算
         self.assertEqual(st['public_signals']['weights']['models'][SHORT_A]['risk_pct'], 2.0)
-        self.assertIn('риск с комиссией $1.60 (2.00%)', notes[0][1])
+        self.assertIn('含费风险 $1.60 (2.00%)', notes[0][1])
         self.assertEqual(ps.model_weight({'models': {SHORT_A: {'risk_pct': 3.0}}}, SHORT_A, S)['risk_pct'], 2.0)
 
     def test_weekly_summary_monday_once(self):
-        monday = NOW + 3 * ps.DAY_MS                    # NOW — пятница
+        monday = NOW + 3 * ps.DAY_MS                    # 现在 - 周五
         st = self.state_with(**{SHORT_A: [1.0] * 11})
         with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
             notes, rep = ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, monday, None, S)
         weekly = [(k, v) for k, v in notes if k.startswith('PUBLIC_WEEKLY:')]
         self.assertEqual(len(weekly), 1)
-        for part in (SHORT_A, 'n=11', 'WR 100%', '+11.0R', 'PF 99.00', 'риск', 'приоритет'):
+        for part in (SHORT_A, 'n=11', '胜率 100%', '+11.0R', 'PF 99.00', '风险', '优先'):
             self.assertIn(part, weekly[0][1])
         st['notified'][weekly[0][0]] = monday
         with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
@@ -436,7 +436,7 @@ class WeightedPrepareTests(PrepareTests):
         self.assertEqual([k for k, _ in notes2 if k.startswith('PUBLIC_WEEKLY:')], [])
         with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
             notes3, _ = ps.prepare('/tmp', {'trades': []}, {'trades': []}, st, {}, monday + ps.DAY_MS, None, S)
-        self.assertEqual([k for k, _ in notes3 if k.startswith('PUBLIC_WEEKLY:')], [])   # вторник
+        self.assertEqual([k for k, _ in notes3 if k.startswith('PUBLIC_WEEKLY:')], [])   # 星期二
 
     def test_invalid_trades_are_dropped_from_tracking(self):
         st = {'notified': {}, 'public_signals': {'sent': {'z': {'ts': NOW - H, 'strategy': SHORT_A, 'symbol': 'Q',

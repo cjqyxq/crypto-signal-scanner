@@ -1,8 +1,8 @@
-"""Повтор GET-запросов к BingX при лимите «100410 — попробуйте позже» (HTTP 200 + JSON {"code":100410}).
+"""向 BingX 重复 GET 请求，限制为“100410 - 稍后重试”（HTTP 200 + JSON {"code":100410}).
 
-Только чтение (GET). До len(delays)=3 повторов с паузами 1/2/4 с (+ случайный джиттер до +30%). Общий бюджет ожидания на запуск
-(max_total_sleep_s) ограничивает суммарное время сна, чтобы запуск оставался в пределах 15-минутного цикла. Если лимит не снят —
-возвращается последний ответ как есть (парсеры сами решают, как обработать код)."""
+只读 (GET)。最多 len(delays)=3 次重复，暂停 1/2/4 秒（+ 随机抖动高达 +30%）。启动等待总预算
+(max_total_sleep_s) 限制总睡眠时间以使启动保持在 15 分钟周期内。如果不解除限制 -
+最后一个响应按原样返回（解析器自己决定如何处理代码）。"""
 import random
 import threading
 import time
@@ -23,7 +23,7 @@ class Stats:
         self.slept = 0.0
 
     def take(self, seconds):
-        """Резервирует время сна; False — бюджет исчерпан."""
+        """预留睡眠时间；错误——预算已用完。"""
         with self.lock:
             if self.slept + seconds > self.max_total:
                 return False
@@ -47,7 +47,7 @@ def rate_limited(doc):
 
 
 def call_with_retry(call, delays=DELAYS, jitter=JITTER, sleep=None, rand=None, stats=None):
-    """call() -> doc. Повторяет, пока ответ — лимит 100410, не более len(delays) раз и в пределах общего бюджета."""
+    """调用() -> 文档。重复直到答案限制为 100410，不超过 len(delays) 次且在总预算之内。"""
     stats = stats or STATS
     sleep = sleep or time.sleep
     rand = rand or random.random

@@ -1,4 +1,4 @@
-"""Алерт «Кандидат на повышение» для paper-моделей: критерии, дедупликация, повтор только после выпадения."""
+"""Alert “Candidate for promotion” for paper models: criteria, deduplication, repeat only after loss."""
 import unittest
 from unittest import mock
 
@@ -8,12 +8,12 @@ import test_public_signals as tp
 
 DAY = 86_400_000
 NOW = tp.NOW
-M = 'RS_LONG_VS_BTC_DOWN_1H'   # paper-only модель (VWAP_RANGE_REV_1H переведена в live 14.12.2026)
+M = 'RS_LONG_VS_BTC_DOWN_1H'   # paper-only model (VWAP_RANGE_REV_1H transferred to live 12/14/2026)
 S = dict(tp.S)
 
 
 def paper(rs_by_day, model=M, start=None):
-    """rs_by_day: {день (0..): [R, ...]} -> книга paper."""
+    """rs_by_day: {日期 (0..): [R, ...]} -> 模拟盘统计。"""
     start = start if start is not None else NOW - 30 * DAY
     book, k = {}, 0
     for d, rs in rs_by_day.items():
@@ -25,7 +25,7 @@ def paper(rs_by_day, model=M, start=None):
 
 
 def good(n_days=5, per_day=5):
-    # чередование +1.5 / −0.5 даёт PF 3, распределено по дням
+    # alternation +1.5 / −0.5 gives PF 3, distributed over days
     return {d: [1.5 if i % 2 == 0 else -0.5 for i in range(per_day)] for d in range(n_days)}
 
 
@@ -37,7 +37,7 @@ class CriteriaTests(unittest.TestCase):
         return pa.model_stats({'paper': book})[M]
 
     def test_qualifies(self):
-        st = self.stats(paper(good(5, 5)))                       # 25 сделок
+        st = self.stats(paper(good(5, 5)))                       # 25 笔交易
         self.assertTrue(pa.qualifies(st, self.cfg()))
         self.assertEqual(st['n'], 25)
         self.assertGreater(st['r_without_best_day'], 0)
@@ -50,7 +50,7 @@ class CriteriaTests(unittest.TestCase):
         self.assertTrue(pa.qualifies(st, self.cfg(min_trades=15)))
 
     def test_one_day_driven_is_rejected(self):
-        # один очень прибыльный день и остальные дни в минусе: общий R > 0 и PF > 1.3, но без лучшего дня R < 0
+        # one very profitable day and the rest of the days in the red: overall R > 0 and PF > 1.3, but without the best day R < 0
         book = paper({0: [6.0] * 5, 1: [-0.5] * 5, 2: [-0.5] * 5, 3: [-0.5] * 4 + [1.0], 4: [-0.5] * 5})
         st = self.stats(book)
         self.assertGreaterEqual(st['n'], 20)
@@ -80,8 +80,8 @@ class CriteriaTests(unittest.TestCase):
 
     def test_text_is_russian_and_says_not_a_signal(self):
         t = pa.text(M, self.stats(paper(good())))
-        for part in ('📈 Кандидат на повышение: ' + M, '25 сделок', 'винрейт', 'PF', 'без лучшего дня', 'НЕ торговый сигнал',
-                     'только по твоему решению', 'автоматически ничего не меняется'):
+        for part in ('📈 晋升候选：' + M, '25 笔交易', '胜率', 'PF', '剔除最佳单日后', '这不是交易信号',
+                     '仅由你决定', '系统不会自动做任何更改'):
             self.assertIn(part, t)
 
 
@@ -91,14 +91,14 @@ class DedupeTests(unittest.TestCase):
         n1 = pa.evaluate(psd, S, NOW)
         self.assertEqual(len(n1), 1)
         self.assertIn('PUBLIC_PROMO_CANDIDATE:' + M + ':1', n1[0][0])
-        self.assertEqual(pa.evaluate(psd, S, NOW + 3_600_000), [])                 # уже уведомляли
+        self.assertEqual(pa.evaluate(psd, S, NOW + 3_600_000), [])                 # 已经通知了
         self.assertTrue(psd['promotion_alerted'][M]['active'])
-        # выпала: добавили серию убытков
+        # 掉下来：增加了一连胜的损失
         for i in range(30):
             psd['paper'][f'loss{i}'] = {'ts': NOW, 'strategy': M, 'status': 'closed', 'r': -1.0, 'closed_ms': NOW - 2 * DAY}
         self.assertEqual(pa.evaluate(psd, S, NOW + 7_200_000), [])
         self.assertFalse(psd['promotion_alerted'][M]['active'])
-        # снова соответствует
+        # 再次比赛
         for i in range(60):
             psd['paper'][f'win{i}'] = {'ts': NOW, 'strategy': M, 'status': 'closed', 'r': 2.0,
                                        'closed_ms': NOW - (3 + i % 4) * DAY}
@@ -124,7 +124,7 @@ class DedupeTests(unittest.TestCase):
         self.assertEqual(len(promo), 1)
         self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_SIGNAL:')], [])
         self.assertEqual(rep.get('signals_sent_today_utc', 0), 0)
-        # повторный запуск — без повтора
+        # 重新启动 - 不重试
         with mock.patch.object(ps, 'btc_regime', return_value='DOWNTREND'):
             notes, rep = ps.prepare('/tmp', {'trades': []}, {'trades': []}, state, {}, NOW + 900_000, None, S)
         self.assertEqual([k for k, _ in notes if k.startswith('PUBLIC_PROMO_CANDIDATE:')], [])

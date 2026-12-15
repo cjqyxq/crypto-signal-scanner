@@ -1,5 +1,5 @@
-"""PUMP_FADE_SHORT_15M_1H исключена из паузы адаптивных весов (weighting.adaptive_pause_exempt_models), 12.12.2026.
-Остальные модели паузятся как раньше; риск PUMP_FADE остаётся ≤ 1%, плечо ≤ 5×."""
+"""PUMP_FADE_SHORT_15M_1H 从自适应权重暂停中排除 (weighting.adaptive_pause_exempt_models)，2026 年 12 月 12 日。
+其余模型如之前一样暂停； PUMP_FADE 的风险仍然≤ 1%， 杠杆 ≤ 5×."""
 import unittest
 from unittest import mock
 
@@ -11,13 +11,13 @@ LIVE = list(ps.DEFAULTS['active_models'])
 
 
 def bad(n=20):
-    """n закрытых сделок с PF < pause_pf."""
+    """n 已平仓交易且 PF <pause_pf。"""
     return [{'r': 0.2, 'closed_ms': 1}] * 2 + [{'r': -1.0, 'closed_ms': 2}] * (n - 2)
 
 
 def paused_state(models=(PUMP,)):
     return {'models': {m: {'n': 20, 'pf': 0.9, 'avg_r': -0.03, 'total_r': -0.6, 'paused': True, 'priority': False,
-                           'risk_pct': 0.0, 'basis': 'paused', 'status': 'пауза'} for m in models}}
+                           'risk_pct': 0.0, 'basis': 'paused', 'status': '暂停'} for m in models}}
 
 
 class PauseExemptTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class PauseExemptTests(unittest.TestCase):
         o = ps.model_weight(w, PUMP, ps.load_settings())
         self.assertFalse(o['paused'])
         self.assertEqual(o['risk_pct'], 1.0)
-        self.assertTrue(ps.model_weight(w, ROLL, ps.load_settings())['paused'])   # ROLLING_VWAP не тронут
+        self.assertTrue(ps.model_weight(w, ROLL, ps.load_settings())['paused'])   # ROLLING_VWAP 未被触及
 
     def test_prepare_sends_pump_despite_saved_pause(self):
         state = {'notified': {}, 'public_signals': {'weights': dict(paused_state(), day='x', settings_sig='x')}}
@@ -62,8 +62,8 @@ class PauseExemptTests(unittest.TestCase):
         s_ = sigs(notes)
         self.assertEqual(len(s_), 1)
         self.assertIn('(1.00%)', s_[0][1])
-        self.assertIn('Плечо 5×', s_[0][1])
-        self.assertNotIn('Плечо 10×', s_[0][1])
+        self.assertIn('杠杆 5×', s_[0][1])
+        self.assertNotIn('杠杆 10×', s_[0][1])
 
 
 if __name__ == '__main__':

@@ -135,31 +135,31 @@ def write(root,state,paper,latest,now_ms):
     p=report['portfolio']; risk=report['risk']
     stamp=report['source_scan']
     if stamp:
-        stamp=datetime.fromisoformat(stamp.replace('Z','+00:00')).astimezone(timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M:%S МСК')
-    lines=['ЛОКАЛЬНЫЙ СКАНЕР — БУМАЖНЫЙ ОТЧЁТ',f"Последний проход: {stamp}",
-        f"Основной портфель: {p['closed']}/15 закрытых; до проверки осталось {p['remaining_to_review']}.",
-        f"Прибыльных: {p['wins']}; результат R: {p['net_r']}; модельный результат к фиксированному депозиту, %: {p['modeled_pnl_pct_fixed_reference']}",
-        f"Текущий PAPER-риск: 1% на сделку / 2% суммарно. Занято: {risk['reserved_risk_pct']}%, включая ожидающие входа.",
-        'Будущий реальный пилот: 2% на сделку / 4% суммарно. НЕ АКТИВЕН. Автоматического запуска нет.',
-        '', 'ОТКЛОНЁННЫЕ КАНДИДАТЫ — независимые PAPER-результаты, не упущенная прибыль портфеля']
+        stamp=datetime.fromisoformat(stamp.replace('Z','+00:00')).astimezone(timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M:%S MSK')
+    lines=['本地扫描仪 - 纸质报告',f"最后一次通过： {stamp}",
+        f"主要投资组合： {p['closed']}/15 关闭；检查前剩余时间 {p['remaining_to_review']}.",
+        f"盈利： {p['wins']}; R 结果： {p['net_r']};模型结果固定 本金, %: {p['modeled_pnl_pct_fixed_reference']}",
+        f"当前纸面风险：每笔交易 1% / 总计 2%。忙： {risk['reserved_risk_pct']}%，包括等待 入场.",
+        '未来真实试点：每笔交易2%/总计4%。不活跃。没有自动启动。',
+        '', '被拒绝的候选人 - 独立的论文结果，没有损失投资组合利润']
     for reason,stats in report['rejected']['by_first_reason'].items():
-        lines.append(f"{reason}: всего={stats['records']}, закрыто={stats['closed']}, результат R={stats['net_r']}, статусы={stats['statuses']}")
+        lines.append(f"{reason}：总计={stats['records']}, 关闭={stats['closed']}，结果R={stats['net_r']}, 状态={stats['statuses']}")
     council=latest.get('portfolio_selection_lab',{}).get('arms',{}).get('COUNCIL_V3',{})
     report['council_v3'] = council
     relaxed=latest.get('portfolio_selection_lab',{}).get('arms',{}).get('COUNCIL_V3_NO_PRIMARY',{})
     report['council_v3_no_primary']=relaxed
-    lines+=['', 'COUNCIL V3 — прежние правила отбора',
-            f"Закрыто: {council.get('closed',0)}/15; результат R: {council.get('net_r_selected',0)}; открытых и ожидающих: {council.get('active_selected',0)}.",
-            'PAPER-риск 1% на сделку, максимум 2% суммарно.',
-            '', 'COUNCIL V3 без предварительного фильтра — отдельная PAPER-проверка',
-            f"Закрыто: {relaxed.get('closed',0)}/15; результат R: {relaxed.get('net_r_selected',0)}; активных: {relaxed.get('active_selected',0)}.",
-            '', 'ЭКСПЕРИМЕНТЫ — отдельный журнал']
+    lines+=['', 'COUNCIL V3 - 旧的选择规则',
+            f"关闭： {council.get('closed',0)}/15; R 结果： {council.get('net_r_selected',0)};打开并等待： {council.get('active_selected',0)}.",
+            '每笔交易的纸面风险为 1%，总共最多为 2%。',
+            '', 'COUNCIL V3 无初步结果 过滤 - 单独的纸张检查',
+            f"关闭： {relaxed.get('closed',0)}/15; R 结果： {relaxed.get('net_r_selected',0)};活跃： {relaxed.get('active_selected',0)}.",
+            '', '实验 - 单独的期刊']
     for name,stats in lab.get('strategies',{}).items():
-        lines.append(f"{name}: закрыто={stats['closed']}, открыто={stats['open']}, ожидают={stats['pending']}, результат R={stats['net_r']}")
-    lines+=['',f"Активные исследования: {report['active_research']}",f"Архив: {report['archive']}",
-            '', 'Задержки входа, издержки, причины отмен и режимы BTC: scanner_diagnostics.json',
-            'Комиссии и модельное проскальзывание уже включены в результат R. Funding не учтён.',
-            'Сумма результатов пересекающихся исследовательских сделок не равна доходности портфеля.']
+        lines.append(f"{name}: 关闭={stats['closed']}, 打开={stats['open']}，期望={stats['pending']}，结果R={stats['net_r']}")
+    lines+=['',f"积极研究： {report['active_research']}",f"存档： {report['archive']}",
+            '', '延误 入场、费用、取消原因和 BTC 模式：scanner_diagnostics.json',
+            '佣金和模型滑点已包含在 R 结果中。不考虑资金。',
+            '重叠研究交易结果的总和不等于投资组合回报。']
     for name,data in (('scanner_diagnostics.json',json.dumps(report,ensure_ascii=False,indent=2)),
                       ('SCANNER_REPORT.txt','\n'.join(lines))):
         destination=root/name; tmp=destination.with_suffix('.tmp')

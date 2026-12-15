@@ -1,6 +1,6 @@
-"""VWAP_RANGE_REV_1H переведена в live (14.12.2026) как ROLLING_VWAP_REV_SHORT_15M: риск 0.5%, плечо ≤ 5×, лимитный вход,
-обычные фильтры live (грейд, дневные лимиты, режим BTC, стоп ≥ 2%, защита только по сигналам). Алерт «Кандидат на повышение» для неё
-больше не срабатывает. Бумажный журнал не трогается."""
+"""VWAP_RANGE_REV_1H 已转移为 ROLLING_VWAP_REV_SHORT_15M（2026 年 12 月 14 日）：风险 0.5%， 杠杆 ≤ 5×, 极限 入场,
+普通的 过滤 live (评级、每日限额、BTC模式、 止损 ≥ 2%, 风控保护 仅由 信号）。针对她的“晋升候选人”警报
+不再起作用了。纸质日记没有被触及。"""
 import unittest
 from unittest import mock
 
@@ -38,9 +38,9 @@ class ListsTests(unittest.TestCase):
         self.assertEqual(s['low_priority_max_leverage'], 5)
         self.assertIn(VR, s['risk_ramp']['exempt_low_priority_models'])
         self.assertIn('RS_LONG_VS_BTC_DOWN_1H', s['paper_only_models'])
-        self.assertNotIn('VWAP_RANGE_MR_SENS_1H_PAPER', s['active_models'])       # новая бумажная модель не переводится
-        self.assertEqual(s['min_stop_pct'], 2.0)                                     # фильтры не ослаблены
-        self.assertTrue(s['only_a_signals'])
+        self.assertNotIn('VWAP_RANGE_MR_SENS_1H_PAPER', s['active_models'])       # 新的纸质模型无法翻译
+        self.assertEqual(s['min_stop_pct'], 2.0)                                     # 过滤 没有被削弱
+        self.assertTrue(ps.DEFAULTS['only_a_signals'])
         self.assertTrue(s['limit_entry']['enabled'])
 
 
@@ -49,10 +49,10 @@ class RiskLeverageTests(unittest.TestCase):
         sg = sigs(notes)
         self.assertEqual(len(sg), 1)
         t = sg[0][1]
-        self.assertIn('вес 0.5% риска', t)
-        self.assertIn('Плечо 5×', t)
-        self.assertNotIn('Плечо 10×', t)
-        self.assertIn('лимит', t.lower())
+        self.assertIn('权重 0.5% 风险', t)
+        self.assertIn('杠杆 5×', t)
+        self.assertNotIn('杠杆 10×', t)
+        self.assertIn('上限', t.lower())
         r = [v['risk_pct'] for v in st['public_signals']['sent'].values() if v['strategy'] == VR]
         self.assertEqual(len(r), 1)
         self.assertLessEqual(r[0], 0.5 + 1e-3)

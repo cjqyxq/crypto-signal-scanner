@@ -1,12 +1,12 @@
-"""MOMENTUM_LS_PORTFOLIO — бумажный лонг/шорт-портфель кросс-секционного моментума (только paper, в Telegram не шлётся,
-слоты/бюджет live-сигналов не использует).
+"""MOMENTUM_LS_PORTFOLIO - 纸质 多单(LONG)/空单(SHORT)- 横截面动量投资组合（仅纸质，未发送至 Telegram，
+老虎机/预算直播-信号 不使用）。
 
-Каждые rebalance_days суток (в 00:00 UTC-границе, первая проверка после неё) берётся широкая вселенная (ВСЕ USDT-перпетуалы BingX
-с 24h quote volume не ниже низкого порога min_quote_volume_usd, без отсечения «топ-N»; TradFi/стейблы исключены), считается score = среднее доходностей за
-14/28/56 дней (дневные закрытые свечи, последний skip_days пропускается), long топ-5, short низ-5, равные веса.
-Учитываются комиссии 0.05% с каждой стороны сделки и funding (если публичный funding доступен).
-В state хранятся только рыночные данные (цены входа, виртуальный капитал); данных счёта нет.
-Тяжёлая загрузка дневных свечей — только в день ребаланса, иначе один запрос тикеров за запуск."""
+每天的每个 rebalance_days（在 00:00 UTC 边界，之后的第一个检查）都会获取广泛的宇宙（BingX 的所有 USDT 永续币）
+24小时报价量不低于最低阈值min_quote_volume_usd，无“top-N”截止； TradFi/stables 除外），考虑的分数 = 平均回报
+14/28/56 天（休息日 K线，最后一个skip_days被跳过），长top-5，短bottom-5，权重相等。
+交易双方 0.05% 的佣金和资金（如果有公共资金）均被考虑在内。
+state 仅存储市场数据（价格 入场、虚拟资本）；没有帐户详细信息。
+白天负荷大 K线 — 仅在重新平衡当天，否则每次发布都会发出一个代码请求。"""
 import time
 from math import isfinite
 
@@ -17,7 +17,7 @@ KLINE_URL = 'https://open-api.bingx.com/openApi/swap/v3/quote/klines'
 
 
 def parse_daily(doc, today0_ms):
-    """Дневные закрытые свечи (по возрастанию), без текущей недозакрытой."""
+    """白天休息 K线 （升序），没有当前未关闭的。"""
     if not isinstance(doc, dict) or str(doc.get('code', 0)) not in ('0', '00000'):
         raise ValueError('klines: bad response')
     out = {}
@@ -32,7 +32,7 @@ def parse_daily(doc, today0_ms):
 
 
 def score(closes, lookbacks=(14, 28, 56), skip=1):
-    """Среднее доходностей за lookbacks, конец окна сдвинут на skip дней назад. None, если истории мало."""
+    """回溯的平均回报，窗口的末端在几天前被跳过了。如果没有足够的历史记录，则不会。"""
     need = max(lookbacks) + skip + 1
     if len(closes) < need:
         return None
@@ -70,13 +70,13 @@ def _accrue_funding(ml, funding, now_ms):
         r = (funding.get(p['sym']) or {}).get('pct8h')
         if r is None:
             continue
-        cash = -p['side'] * p['notional'] * (r / 100) * dt       # long платит при положительном funding
+        cash = -p['side'] * p['notional'] * (r / 100) * dt       # 长期支付正资金
         ml['equity'] += cash
         ml['funding_net'] = ml.get('funding_net', 0.0) + cash
 
 
 def update(state, fetch, feed, now_ms, cfg, sleep=time.sleep):
-    """Один вызов за запуск скана. Возвращает краткий статус (для diagnostics), состояние — в state['momentum_ls']."""
+    """每次扫描启动一次调用。返回一个简短的状态（用于诊断），状态为state['momentum_ls']。"""
     if not cfg.get('enabled', True):
         return {'status': 'DISABLED'}
     tickers = feed.tickers()
@@ -115,8 +115,8 @@ def _score_one(s, fetch, today0, lbs, skip, limit, pace):
 
 
 def rebalance(ml, tickers, fetch, now_ms, cfg, sleep=time.sleep):
-    """Широкая вселенная: все перпетуалы выше низкого порога 24h-объёма. Дневные свечи грузятся пулом потоков, прогресс
-    кэшируется в ml['pending'] (публичные цены) — если не уложились в time_budget_s, следующий запуск продолжает с места остановки."""
+    """广阔的宇宙：所有永续合约均高于 24 小时成交量下限。白天 K线 线程池加载，进度
+    缓存在 ml['pending'] （公开价格）中 - 如果未满足 time_budget_s，则下次启动将从停止的位置继续。"""
     from concurrent.futures import ThreadPoolExecutor
     today0 = now_ms // DAY * DAY
     lbs = tuple(int(x) for x in cfg.get('lookbacks_days', (14, 28, 56)))
@@ -158,7 +158,7 @@ def rebalance(ml, tickers, fetch, now_ms, cfg, sleep=time.sleep):
         ml.pop('pending', None)
         return {'status': 'REBALANCE_SKIPPED_DATA', 'universe': len(syms), 'scored': len(scores), 'failed': fails}
     fee = float(cfg.get('fee_pct', 0.05)) / 100
-    # закрыть старые позиции: реализуем PnL и комиссию закрытия
+    # 平掉旧仓位：我们实施盈亏和平仓佣金
     for p in ml['positions']:
         last = (tickers.get(p['sym']) or {}).get('last', p['entry'])
         ml['equity'] += p['side'] * p['notional'] * (last / p['entry'] - 1) - p['notional'] * fee
@@ -174,7 +174,7 @@ def rebalance(ml, tickers, fetch, now_ms, cfg, sleep=time.sleep):
     ml['last_rebalance_ms'] = now_ms
     ml['universe_n'] = len(scores)
     ml.pop('pending', None)
-    ml['longs'], ml['shorts'] = longs, shorts          # публичные тикеры из рыночного рейтинга (не позиции пользователя)
+    ml['longs'], ml['shorts'] = longs, shorts          # 来自市场排名的公开股票代码（而非用户位置）
     return {'status': 'REBALANCED', 'universe': len(syms), 'scored': len(scores), 'failed': fails}
 
 
@@ -196,6 +196,6 @@ def summary_text(state, cfg=None):
     s = summary(state, cfg)
     if not s:
         return None
-    return (f"📈 {NAME} (paper): капитал {s['equity']:.2f} ({s['return_pct']:+.2f}%) с {s['since']}, "
-            f"ребалансов {s['rebalances']}, комиссии {s['fees_paid']:.2f}, funding {s['funding_net']:+.2f}. "
+    return (f"📈 {NAME} （论文）：资本{s['equity']:.2f} ({s['return_pct']:+.2f}%) 与 {s['since']}, "
+            f"重新平衡 {s['rebalances']}, 佣金 {s['fees_paid']:.2f}, funding {s['funding_net']:+.2f}. "
             f"Long: {', '.join(s['longs']) or '—'}; Short: {', '.join(s['shorts']) or '—'}.")

@@ -1,8 +1,8 @@
-"""Статистика публичной версии: суточные файлы stats/daily/YYYY-MM-DD.json и скользящая сводка stats/summary.json.
+"""公开版本统计：每日文件stats/daily/YYYY-MM-DD.json和滚动汇总stats/summary.json。
 
-Файлы пишутся при каждом запуске (перезаписываются), лежат в ветке `state`.
-Счётчики отправленных / заблокированных сигналов копятся в state.json (public_signals.stats),
-закрытые результаты считаются заново из учётных книг (sent / virtual / paper).
+这些文件在每次启动时写入（覆盖）并位于“state”分支中。
+发送/阻止计数器 信号 累积在state.json (public_signals.stats)中，
+结账结果根据会计账簿（发送/虚拟/纸质）重新计算。
 """
 import json
 import re
@@ -12,7 +12,7 @@ DAY_MS = 86_400_000
 
 
 def reason_key(reason):
-    """Нормализация причины пропуска для счётчиков (без чисел)."""
+    """计数器跳过原因的标准化（无数字）。"""
     if reason.startswith('STOP_') and '_BELOW_' in reason:
         return 'STOP_BELOW_MIN'
     if reason.startswith('ATR_'):
@@ -36,12 +36,12 @@ def pf_stats(rs):
 
 WHATIF = (('EMA50 4H', 'f_ema50', 'PASS', 'FAIL'), ('EMA200 4H', 'f_ema200', 'PASS', 'FAIL'), ('RSI14 4H', 'f_rsi', 'PASS', 'FAIL'),
           ('Supertrend 4H', 'f_st', 'PASS', 'FAIL'), ('Funding', 'funding_pass', 'PASS', 'FAIL'),
-          ('CVD 4ч', 'cvd4h_agree', 'AGREE', 'DISAGREE'), ('CVD 1ч', 'cvd1h_agree', 'AGREE', 'DISAGREE'),
-          ('ATR', 'atr_flag', 'OK', None), ('Шок BTC', 'shock', 'NONE', None), ('Грейд A', 'grade', 'A', None))
+          ('CVD 4h', 'cvd4h_agree', 'AGREE', 'DISAGREE'), ('CVD 1h', 'cvd1h_agree', 'AGREE', 'DISAGREE'),
+          ('ATR', 'atr_flag', 'OK', None), ('BTC 异动', 'shock', 'NONE', None), ('评级 A', 'grade', 'A', None))
 
 
 def whatif(entries):
-    """{фильтр: {'pass': stats, 'fail': stats}}. Для ATR/шока/грейда «не прошли» = любое другое значение флага (кроме отсутствующего)."""
+    """{过滤: {'pass': stats, 'fail': stats}}。对于 ATR/冲击/评级 “失败”=任何其他标志值（缺失除外）。"""
     out = {}
     for name, key, good, bad in WHATIF:
         p_, f_ = [], []
@@ -73,11 +73,11 @@ def _closed(book, lo=None, hi=None):
 
 
 def build_daily(ps, day_key, day0):
-    """Суточная статистика: счётчики + закрытые за сутки (UTC)."""
+    """每日统计：柜台+每天收盘（UTC）。"""
     c = (ps.get('stats', {}).get('days', {}) or {}).get(day_key, {})
     hi = day0 + DAY_MS
     live = list(_closed(ps.get('sent', {}), day0, hi))
-    tracked = list(_closed(ps.get('virtual', {}), day0, hi))      # не отправлены: грейд C / пауза
+    tracked = list(_closed(ps.get('virtual', {}), day0, hi))      # 未发送： 评级 C/暂停
     paper = list(_closed(ps.get('paper', {}), day0, hi))
     return {'date': day_key,
             'sent': {'total': c.get('sent', 0), 'by_model': c.get('sent_by_model', {}),
@@ -98,7 +98,7 @@ def build_daily(ps, day_key, day0):
 
 
 def build_summary(ps, now, weights=None, days=14):
-    """Скользящая сводка по всем хранимым книгам (≈45 дней) + причины блокировок за последние `days` суток."""
+    """所有存储书籍（约 45 天）的滚动摘要 + 当天最后“天”的阻止原因。"""
     live = list(_closed(ps.get('sent', {})))
     tracked = list(_closed(ps.get('virtual', {})))
     paper = list(_closed(ps.get('paper', {})))
@@ -139,7 +139,7 @@ def _day_key(ms):
 
 
 def write_stats(root, day_key, daily, summary, keep_days=90):
-    """stats/daily/<day>.json и stats/summary.json. Ошибки записи не должны валить сканер."""
+    """stats/daily/<day>.json 和 stats/summary.json。记录错误不应导致扫描仪瘫痪。"""
     try:
         base = Path(root) / 'stats'
         (base / 'daily').mkdir(parents=True, exist_ok=True)
@@ -161,6 +161,6 @@ def daily_text(daily):
     blocked = ', '.join(f'{k}×{n}' for k, n in sorted(daily['blocked_by_reason'].items(), key=lambda kv: -kv[1])[:5]) or '—'
     lv = daily['closed_today']['live_sent']['total']
     pp = daily['closed_today']['paper_only']['total']
-    return (f"📅 Итоги {daily['date']} (UTC): отправлено {s['total']} (грейды {grades}); "
-            f"не отправлено по грейду: {sum(daily['not_sent_by_grade'].values())}; блокировки: {blocked}. "
-            f"Закрыто live: n={lv['n']}, {lv['total_r']:+.2f}R; paper-only: n={pp['n']}, {pp['total_r']:+.2f}R.")
+    return (f"📅 结果 {daily['date']} (UTC)：已发送 {s['total']} (评级 {grades}); "
+            f"未发送者 评级: {sum(daily['not_sent_by_grade'].values())};锁： {blocked}. "
+            f"直播结束：n={lv['n']}, {lv['total_r']:+.2f}R; paper-only: n={pp['n']}, {pp['total_r']:+.2f}R.")

@@ -1,9 +1,9 @@
-"""Алерт «Кандидат на повышение» для PAPER-моделей (только уведомление в Telegram; ничего не продвигает и не меняет).
+"""针对 PAPER 模型的“促销候选”警报（仅 Telegram 通知；不会促销或更改任何内容）。
 
-Критерии (settings.json -> promotion_alert, все настраиваются): закрытых бумажных сделок >= min_trades (20), PF > min_pf (1.3),
-суммарный R > min_total_r (0) и суммарный R без ЛУЧШЕГО календарного дня UTC (по времени закрытия) > min_r_without_best_day (0).
-Отправляется один раз на модель; повторно — только если модель потом перестала удовлетворять критериям и снова им удовлетворила.
-Маркер в state: public_signals.promotion_alerted = {модель: {'active': bool, 'alerts': int, 'day': 'YYYY-MM-DD'}} — без данных счёта."""
+标准（settings.json -> Promotion_alert，全部可配置）：已平仓纸质交易 >= min_trades (20)，PF > min_pf (1.3)，
+总 R > min_total_r (0) 且不含最佳 UTC 日历日的总 R（按结束时间）> min_r_without_best_day (0)。
+每个型号发送一次；再次 - 仅当模型不再满足标准并再次满足它们时。
+状态标记：public_signals.promotion_alerted = {model: {'active': bool, 'alerts': int, 'day': 'YYYY-MM-DD'}} - 没有帐户数据。"""
 from datetime import datetime, timezone
 
 DEFAULT = {'enabled': True, 'min_trades': 20, 'min_pf': 1.3, 'min_total_r': 0.0, 'min_r_without_best_day': 0.0,
@@ -15,7 +15,7 @@ def _day(ms):
 
 
 def model_stats(ps, paper_models=None, active_models=()):
-    """-> {модель: {'n','wins','wr_pct','total_r','pf','best_day','best_day_r','r_without_best_day'}} по закрытым бумажным сделкам."""
+    """-> {型号： {'n','wins','wr_pct','total_r','pf','best_day','best_day_r','r_without_best_day'}} 对于已关闭的纸质交易。"""
     by = {}
     for v in (ps.get('paper') or {}).values():
         m = v.get('strategy')
@@ -58,13 +58,13 @@ def _pf(x):
 
 
 def text(model, st):
-    return (f"📈 Кандидат на повышение: {model} — {st['n']} сделок, винрейт {st['wr_pct']:.0f}%, {st['total_r']:+.1f} R, "
-            f"PF {_pf(st['pf'])}, без лучшего дня {st['r_without_best_day']:+.1f} R.\n"
-            "Это НЕ торговый сигнал. Перевод в живые только по твоему решению: автоматически ничего не меняется.")
+    return (f"📈 晋升候选：{model} — {st['n']} 笔交易、胜率 {st['wr_pct']:.0f}%, 累计 {st['total_r']:+.1f} R, "
+            f"PF {_pf(st['pf'])}, 剔除最佳单日后 {st['r_without_best_day']:+.1f} R。\n"
+            "这不是交易信号。切换为实盘仅由你决定：系统不会自动做任何更改。")
 
 
 def evaluate(ps, s, now_ms):
-    """Обновляет маркеры в ps и возвращает [(key, text)] для Telegram. Ключ уведомления уникален для каждого срабатывания."""
+    """更新 ps 中的令牌并为 Telegram 返回 [(key, text)]。每个触发器的通知键都是唯一的。"""
     cfg = dict(DEFAULT, **(s.get('promotion_alert') or {}))
     if not cfg.get('enabled', True):
         return []
@@ -84,5 +84,5 @@ def evaluate(ps, s, now_ms):
             else:
                 mk['active'] = True
         elif not ok and mk.get('active'):
-            mk['active'] = False                      # выпала из критериев — при повторном соответствии снова уведомим
+            mk['active'] = False                      # 不符合标准 - 如果您再次符合标准，我们将再次通知您
     return notes

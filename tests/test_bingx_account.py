@@ -1,4 +1,4 @@
-"""READ-ONLY аккаунт BingX: allowlist-гард, подписанный GET-клиент, снимок, интеграция без утечек данных счёта."""
+"""只读 BingX 帐户：白名单保护、签名 GET 客户端、快照、集成，不会泄露帐户数据。"""
 import hashlib
 import hmac
 import io
@@ -17,7 +17,7 @@ H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
 KEY, SECRET = 'KEY_abcdef123456', 'SECRET_zyxwvu987654'
-S = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))             # force_stage=None: автоматический этап; суточный отчёт выкл. в тестах   # легаси-тесты старой схемы риска; новая схема — tests/test_risk_stages.py
+S = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))             # force_stage=None：自动阶段；测试中的每日报告 # 旧风险方案的遗留测试；新方案-tests/test_risk_stages.py
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 
 
@@ -141,9 +141,9 @@ class FakeClient:
             return [{'incomeType': 'REALIZED_PNL', 'income': '-2.0'}, {'incomeType': 'TRADING_FEE', 'income': '-0.5'},
                     {'incomeType': 'TRANSFER', 'income': '100'}]
         return {'fill_orders': [{'orderId': 1, 'realizedPnl': '1.0', 'time': NOW - DAY},
-                                {'orderId': 1, 'realizedPnl': '0.5', 'time': NOW - DAY},      # тот же ордер
+                                {'orderId': 1, 'realizedPnl': '0.5', 'time': NOW - DAY},      # 相同的订单
                                 {'orderId': 2, 'realizedPnl': '-1.0', 'time': NOW - DAY},
-                                {'orderId': 3, 'realizedPnl': '0', 'time': NOW - DAY}]}       # открытие — не считается
+                                {'orderId': 3, 'realizedPnl': '0', 'time': NOW - DAY}]}       # 开盘不算数
 
 
 CFG = ps.DEFAULTS['account']
@@ -175,7 +175,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue(ba.status_line(s).startswith('account: unavailable'))
         s = ba.snapshot(CFG, {}, NOW)
         self.assertFalse(s['ok'])
-        self.assertIn('нет ключей', s['reason'])
+        self.assertIn('no BINGX_API_KEY/BINGX_SECRET_KEY keys', s['reason'])
         self.assertEqual(ba.snapshot(dict(CFG, enabled=False), {}, NOW)['reason'], 'disabled')
 
     def test_status_line_has_no_numbers_from_account(self):
@@ -215,20 +215,20 @@ class IntegrationTests(unittest.TestCase):
     def test_sizing_uses_real_equity_and_shows_balance(self):
         (notes, rep), st, root, log = self.prep([row()], acct(equity=200.0, closed_trades=12))
         text = notes[0][1]
-        self.assertIn('Баланс $200.00', text)
-        self.assertIn('риск с комиссией $4.00 (2.00%)', text)        # полный этап: 2% от эквити
+        self.assertIn('余额 $200.00', text)
+        self.assertIn('含费风险 $4.00 (2.00%)', text)        # 全阶段：2% 权益
         (notes, rep), st, root, log = self.prep([row()], acct(equity=200.0, closed_trades=3))
-        self.assertIn('риск с комиссией $2.00 (1.00%)', notes[0][1])  # разгон считается по реальным сделкам
-        self.assertIn('Этап: разгон 3/10', notes[0][1])
+        self.assertIn('含费风险 $2.00 (1.00%)', notes[0][1])  # 起步期 根据实际交易情况计算
+        self.assertIn('阶段: 起步期 3/10', notes[0][1])
 
     def test_fallback_to_settings_deposit_without_account(self):
         (notes, rep), st, root, log = self.prep([row()], None)
-        self.assertIn('Депозит (настройка) $80.00', notes[0][1])
-        self.assertNotIn('Баланс BingX', notes[0][1])
+        self.assertIn('本金（设置） $80.00', notes[0][1])
+        self.assertNotIn('BingX余额', notes[0][1])
 
     def test_ramp_uses_signal_count_when_history_unavailable(self):
         (notes, rep), st, root, log = self.prep([row()], acct(closed_trades=None))
-        self.assertIn('Этап: разгон 0/10', notes[0][1])
+        self.assertIn('阶段: 起步期 0/10', notes[0][1])
 
     def test_open_position_symbol_skipped_silently(self):
         (notes, rep), st, root, log = self.prep([row(symbol='DOGE'), row(symbol='SOL')], acct(open_symbols={'DOGE'}))
@@ -241,16 +241,16 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(st['public_signals']['stats']['days'][day]['blocked'], {'ACCOUNT_POSITION_OPEN': 1})
 
     def test_daily_limit_from_real_pnl(self):
-        a = acct(equity=190.0, pnl_today=-15.0)                     # −15 / (190+15) = −7.3%: ручной убыток, сигналов нет
+        a = acct(equity=190.0, pnl_today=-15.0)                     # −15 / (190+15) = −7.3%：手动损失， 信号 不
         (notes, rep), st, root, log = self.prep([row()], a)
-        # с 13.12.2026 дневной лимит считается только по сделкам отправленных сигналов — ручной убыток его не включает
+        # 从 2026 年 12 月 13 日起，每日限额仅适用于发送的交易 信号 — 手工损失不包括在内
         self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)
         self.assertFalse(rep['halted'])
         self.assertNotIn('DAILY_LOSS_LIMIT', [x['reason'] for x in rep['skips_this_run']])
-        (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-10.0))    # −5%: защита (≥3%), но не жёсткий лимит
+        (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-10.0))    # −5%: 风控保护 (≥3%)，但无硬性限制
         self.assertFalse(rep['halted'])
-        self.assertNotIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])   # ручной убыток −5% тоже не считается
-        (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-5.0))     # −2.5% — можно
+        self.assertNotIn('PROTECTION_STOP', [x['reason'] for x in rep['skips_this_run']])   # −5% 的手动损失也不计算在内
+        (notes, rep), st, root, log = self.prep([row()], acct(equity=190.0, pnl_today=-5.0))     # −2.5% - 可能
         self.assertFalse(rep['halted'])
 
     def test_unavailable_notice_once_per_day_and_no_crash(self):
@@ -259,8 +259,8 @@ class IntegrationTests(unittest.TestCase):
         (notes, rep), st, root, log = self.prep([row()], bad)
         msgs = [n for n in notes if n[0].startswith('PUBLIC_ACCOUNT')]
         self.assertEqual(len(msgs), 1)
-        self.assertIn('BingX read-only: недоступно (api_100419)', msgs[0][1])
-        self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)         # сигналы идут как раньше
+        self.assertIn('BingX 只读账户: 不可用 (api_100419)', msgs[0][1])
+        self.assertEqual(len([n for n in notes if n[0].startswith('PUBLIC_SIGNAL')]), 1)         # 信号 像以前一样
         st['notified'][msgs[0][0]] = NOW
         (notes, rep), st, root, log = self.prep([], bad, state=st)
         self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_ACCOUNT')], [])
@@ -278,11 +278,11 @@ class IntegrationTests(unittest.TestCase):
         self.assertIsNone(rep['day_result_pct_of_deposit'])
         self.assertIsNone(rep['risk_stage']['count'])
         self.assertNotIn('notional', json.dumps(st['public_signals']['sent']))
-        self.assertIn('Баланс $234.57', notes[0][1])                                     # только в Telegram
+        self.assertIn('余额 $234.57', notes[0][1])                                     # 仅在电报上
 
     def test_weekly_summary_gets_balance_line(self):
-        txt = ps.weekly_summary_text({'models': {}}, None, 'Этап: x\nБаланс $200.00')
-        self.assertIn('Баланс $200.00', txt)
+        txt = ps.weekly_summary_text({'models': {}}, None, '阶段：x\n余额 $200.00')
+        self.assertIn('余额 $200.00', txt)
 
 
 if __name__ == '__main__':

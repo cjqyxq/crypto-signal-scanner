@@ -1,4 +1,4 @@
-"""t41: NEWS_IMPULSE_15M, разбор убытков, сайзинг-строка, ликвидации + LIQ_*; t42: плечо по грейду и ликвидация."""
+"""t41：NEWS_IMPULSE_15M，损失分析，定径线， 强平 + LIQ_*; t42: 杠杆 通过 评级 和强平."""
 import sys
 import unittest
 import urllib.error
@@ -23,7 +23,7 @@ def flat(n, last_t, price=100.0, vol=100.0):
 
 
 def impulse_market(sym='DOGE', up=True, pull=0.45, bars_after=1, vol=400.0, ret=0.05):
-    """40 плоских баров, импульсный бар (ret), затем bars_after-1 «спокойных» и откатный бар с глубиной pull."""
+    """40 个扁平条，一个脉冲条 (ret)，然后是 rows_after-1 “平静”条和一个具有拉力深度的回拉条。"""
     n_after = bars_after
     last_t = T0
     imp_t = last_t - n_after * M15
@@ -36,7 +36,7 @@ def impulse_market(sym='DOGE', up=True, pull=0.45, bars_after=1, vol=400.0, ret=
     out = base + [imp]
     for k in range(n_after):
         t = imp_t + (k + 1) * M15
-        if k < n_after - 1:                                 # спокойный бар у вершины импульса (без отката 38%)
+        if k < n_after - 1:                                 # 冲动顶部的平静柱（无回滚 38%）
             top = c * 0.999 if up else c * 1.001
             out.append(bar(t, c, c * 1.002 if up else c, c if up else c * 0.998, top, 100.0))
         else:
@@ -55,11 +55,11 @@ class NewsImpulseTests(unittest.TestCase):
         self.assertEqual(st[ni.NAME], 'CANDIDATE')
         z = out[0]
         self.assertEqual((z['side'], z['strategy'], z['frame']), ('LONG', 'NEWS_IMPULSE_15M', '15m'))
-        self.assertEqual(z['stop'], imp['l'])                                    # стоп за низом импульса
+        self.assertEqual(z['stop'], imp['l'])                                    # 止损 低于脉冲底部
         self.assertAlmostEqual((z['take'] - z['reference_close']) / (z['reference_close'] - z['stop']), 2.0, places=6)
         self.assertEqual(z['signal_open_ms'], T0)
         self.assertIn('stop_pct_actual', z)
-        self.assertLess(z['stop_pct_actual'], 5.1)                               # реальный стоп% записан, мин. 2% не применяется
+        self.assertLess(z['stop_pct_actual'], 5.1)                               # 真实的 止损记录的百分比，最小值2% 不适用
 
     def test_short_impulse(self):
         mk, imp = impulse_market(up=False, pull=0.42, ret=0.05)
@@ -71,19 +71,19 @@ class NewsImpulseTests(unittest.TestCase):
         mk, _ = impulse_market(bars_after=3, pull=0.40)
         self.assertEqual(ni.candidates('DOGE', mk, None)[1][ni.NAME], 'CANDIDATE')
         mk, _ = impulse_market(bars_after=6, pull=0.40)
-        self.assertEqual(ni.candidates('DOGE', mk, None)[0], [])               # откат позже 4 баров
-        # откат уже был на предыдущем баре -> сейчас не «первый»
+        self.assertEqual(ni.candidates('DOGE', mk, None)[0], [])               # 4 根柱线后回调
+        # 前一个柱已经出现回调 -> 现在这不是“第一个”
         mk, imp = impulse_market(bars_after=2, pull=0.40)
         bars = mk[('DOGE', '15m')]
         bars[-2] = dict(bars[-2], l=imp['h'] - 0.40 * (imp['h'] - imp['l']))
         self.assertEqual(ni.candidates('DOGE', mk, None)[0], [])
 
     def test_thresholds_volume_pullback_depth_and_oi(self):
-        mk, _ = impulse_market(ret=0.012)                                      # 1.2% — ниже порога 4% и ниже min_abs для ATR-правила
+        mk, _ = impulse_market(ret=0.012)                                      # 1.2% - 低于 4% 阈值并低于 ATR 规则的 min_abs
         self.assertEqual(ni.candidates('DOGE', mk, None)[0], [])
         mk, _ = impulse_market(sym='BTC', ret=0.03)
-        self.assertEqual(len(ni.candidates('BTC', mk, None)[0]), 1)           # мажор: порог 2%
-        mk, _ = impulse_market(vol=150.0)                                      # объём < 3×
+        self.assertEqual(len(ni.candidates('BTC', mk, None)[0]), 1)           # 专业：门槛2%
+        mk, _ = impulse_market(vol=150.0)                                      # 体积 < 3×
         self.assertEqual(ni.candidates('DOGE', mk, None)[0], [])
         mk, _ = impulse_market(pull=0.70)
         self.assertEqual(ni.candidates('DOGE', mk, None)[1][ni.NAME], 'PULLBACK_TOO_DEEP')
@@ -113,7 +113,7 @@ class NewsImpulseTests(unittest.TestCase):
         self.assertIn('NEWS_IMPULSE_15M', ps.DEFAULTS['paper_only_models'])
 
 
-# ---------------- ликвидации ----------------
+# ---------------- 强平 ----------------
 def okx_fetch(events_by_coin, fail=None):
     def fetch(url, params):
         if fail:
@@ -137,28 +137,28 @@ CFG = dict(ps.DEFAULTS['liquidations'], symbols=['BTC', 'ETH', 'SOL'], threshold
 class LiquidationAlertTests(unittest.TestCase):
     def test_long_liquidations_semantics_and_top_coins(self):
         ev = {'BTC': [(NOW - 60_000, 'long', 3_000_000)], 'ETH': [(NOW - 120_000, 'long', 1_000_000)],
-              'SOL': [(NOW - 5 * H, 'long', 9_000_000)]}                       # SOL вне 15-минутного окна
+              'SOL': [(NOW - 5 * H, 'long', 9_000_000)]}                       # 15 分钟窗口外的 SOL
         out, info = lq.run({}, {}, NOW, CFG, okx_fetch(ev), lambda s: None)
         self.assertEqual(len(out), 1)
         txt = out[0][1]
-        self.assertIn('за 15 мин', txt)
+        self.assertIn('近 15 分钟', txt)
         self.assertIn('≈$4.0M', txt)
-        self.assertIn('возможное продолжение вниз → смотреть шорт', txt)
+        self.assertIn('多头被强平 → 可能继续下行 → 关注空单(SHORT)', txt)
         self.assertIn('BTC $3.0M', txt)
-        self.assertNotIn('SOL $', txt.split('По монетам:')[1].split('.')[0].replace('SOL $0K', ''))
+        self.assertNotIn('SOL $', txt.split('按币种：')[1].split('.')[0].replace('SOL $0K', ''))
         self.assertEqual(info['source'], 'okx')
 
     def test_short_liquidations_semantics(self):
         ev = {'BTC': [(NOW - 60_000, 'short', 5_000_000)]}
         out, _ = lq.run({}, {}, NOW, CFG, okx_fetch(ev), lambda s: None)
-        self.assertIn('возможное продолжение вверх → смотреть лонг', out[0][1])
+        self.assertIn('空头被强平 → 可能继续上涨 → 关注多单(LONG)', out[0][1])
 
     def test_below_threshold_silent_and_mixed(self):
         out, _ = lq.run({}, {}, NOW, CFG, okx_fetch({'BTC': [(NOW - 60_000, 'long', 500_000)]}), lambda s: None)
         self.assertEqual(out, [])
         ev = {'BTC': [(NOW - 60_000, 'long', 2_000_000), (NOW - 50_000, 'short', 2_000_000)]}
         out, _ = lq.run({}, {}, NOW, CFG, okx_fetch(ev), lambda s: None)
-        self.assertIn('смешанные', out[0][1])
+        self.assertIn('强平混合', out[0][1])
 
     def test_max_two_per_day_dedupe_and_cooldown(self):
         ev = {'BTC': [(NOW - 60_000, 'long', 3_000_000)]}
@@ -166,21 +166,21 @@ class LiquidationAlertTests(unittest.TestCase):
         key = out[0][0]
         st = {'notified': {key: NOW}}
         again, _ = lq.run(st, {}, NOW + 1000, dict(CFG, cooldown_hours=0), okx_fetch(ev), lambda s: None)
-        self.assertEqual(again, [])                                            # тот же квартал часа — дедуп
+        self.assertEqual(again, [])                                            # 同样的一刻钟——祖父
         st = {'notified': {f'LIQ:{key.split(":")[1]}:00:{i}': NOW for i in range(2)}}
         full, _ = lq.run(st, {}, NOW, dict(CFG, cooldown_hours=0), okx_fetch(ev), lambda s: None)
-        self.assertEqual(full, [])                                             # лимит 2 в сутки
+        self.assertEqual(full, [])                                             # 每天限制2个
         st = {'liq': {'last_alert': NOW - 600_000}}
         cool, _ = lq.run(st, {}, NOW, CFG, okx_fetch(ev), lambda s: None)
-        self.assertEqual(cool, [])                                             # кулдаун 1ч
+        self.assertEqual(cool, [])                                             # 冷却时间1小时
 
     def test_oi_fallback_when_okx_unreachable(self):
         st = {'oi_series': {'BTC': [[NOW - H, 1000.0], [NOW - 1000, 970.0]]}}
         mk = {('BTC', '1h'): [{'t': NOW - 3 * H, 'c': 100.0}, {'t': NOW - 2 * H, 'c': 100.0}, {'t': NOW - H, 'c': 98.0}]}
         out, info = lq.run(st, mk, NOW, CFG, okx_fetch({}, fail=OSError('net')), lambda s: None)
         self.assertEqual(info['source'], 'oi_fallback')
-        self.assertIn('смотреть шорт', out[0][1])
-        self.assertIn('Косвенная', out[0][1])
+        self.assertIn('关注空单(SHORT)', out[0][1])
+        self.assertIn('间接', out[0][1])
 
     def test_errors_do_not_raise(self):
         out, info = lq.run({}, {}, NOW, CFG, okx_fetch({}, fail=http_err(403)), lambda s: None)
@@ -194,13 +194,13 @@ class LiquidationModelTests(unittest.TestCase):
         return {'liq': {'bars': {sym: {str(bar_t): {'long': long_usd, 'short': short_usd}}}}}
 
     def market(self, last_t, closes, sym='BTC'):
-        """30 плоских баров, затем два заданных бара (prev, last): [(o,h,l,c), (o,h,l,c)]."""
+        """30 个平条，然后是两个指定条（上一个、最后一个）：[(o,h,l,c), (o,h,l,c)]。"""
         base = flat(30, last_t - 2 * M15)
         (a, b) = closes
         return {(sym, '15m'): base + [bar(last_t - M15, *a), bar(last_t, *b)]}
 
     def test_continuation_trades_cascade_direction(self):
-        st = self.state_with('BTC', T0, 3_000_000, 100_000)                    # каскад лонгов на последнем баре
+        st = self.state_with('BTC', T0, 3_000_000, 100_000)                    # 级联 多单(LONG) 在最后一个酒吧
         mk = self.market(T0, [(100, 100.1, 99, 99.2), (99.2, 99.3, 97.8, 98.0)])
         out, s = lq.candidates(st, mk, dict(CFG))
         z = [x for x in out if x['strategy'] == lq.CONT]
@@ -208,20 +208,20 @@ class LiquidationModelTests(unittest.TestCase):
         self.assertEqual(z[0]['side'], 'SHORT')
         self.assertLess(z[0]['take'], z[0]['reference_close'])
         self.assertEqual(s[lq.CONT], 'CANDIDATE')
-        st = self.state_with('BTC', T0, 100_000, 3_000_000)                    # каскад шортов -> LONG
+        st = self.state_with('BTC', T0, 100_000, 3_000_000)                    # 级联 空单(SHORT) -> LONG
         out, _ = lq.candidates(st, self.market(T0, [(100, 101, 99.9, 100.8), (100.8, 102, 100.7, 101.9)]), dict(CFG))
         self.assertEqual([x['side'] for x in out if x['strategy'] == lq.CONT], ['LONG'])
 
     def test_reversal_after_confirmation_candle(self):
-        st = self.state_with('BTC', T0 - M15, 3_000_000, 0)                    # каскад лонгов на ПРЕДпоследнем баре
-        mk = self.market(T0, [(100, 100.1, 97.0, 97.5), (97.5, 98.5, 97.4, 98.3)])   # последний бар закрылся обратно вверх
+        st = self.state_with('BTC', T0 - M15, 3_000_000, 0)                    # 级联 多单(LONG) 在倒数第二个栏上
+        mk = self.market(T0, [(100, 100.1, 97.0, 97.5), (97.5, 98.5, 97.4, 98.3)])   # 最后一家酒吧收盘
         out, _ = lq.candidates(st, mk, dict(CFG))
         z = [x for x in out if x['strategy'] == lq.REV]
         self.assertEqual(len(z), 1)
         self.assertEqual(z[0]['side'], 'LONG')
         self.assertEqual(z[0]['stop'], 97.0 if z[0]['stop'] == 97.0 else z[0]['stop'])
         self.assertLess(z[0]['stop'], z[0]['reference_close'])
-        # без подтверждения (следующий бар продолжил вниз) — нет разворота
+        # 没有确认（下一个柱继续向下） - 没有反转
         mk = self.market(T0, [(100, 100.1, 97.0, 97.5), (97.5, 97.6, 96.0, 96.2)])
         out, s = lq.candidates(st, mk, dict(CFG))
         self.assertEqual([x for x in out if x['strategy'] == lq.REV], [])
@@ -248,7 +248,7 @@ class LiquidationModelTests(unittest.TestCase):
             self.assertNotIn(n, ps.DEFAULTS['active_models'])
 
 
-# ---------------- разбор убытков ----------------
+# ---------------- 损失分析 ----------------
 class ReviewTests(Base):
     def entry(self, **kw):
         d = {'ts': NOW - 8 * H, 'sig_ms': NOW - 9 * H, 'strategy': SHORT1, 'symbol': 'DOGE', 'status': 'closed', 'risk_pct': 2.0,
@@ -266,13 +266,13 @@ class ReviewTests(Base):
         rv = [n for n in notes if n[0] == 'PUBLIC_REVIEW:x1']
         self.assertEqual(len(rv), 1)
         txt = rv[0][1]
-        self.assertIn('📝 Разбор: DOGE SHORT −1.0R', txt.replace('-1.0R', '−1.0R'))
-        self.assertIn('сработал стоп через 7 св. 1h', txt.lower().replace('Сработал', 'сработал'))
-        self.assertIn('CVD 4ч', txt)
+        self.assertIn('📝 复盘：DOGE SHORT −1.0R', txt.replace('-1.0R', '−1.0R'))
+        self.assertIn('触发止损：入场后经过 7 根 1h k线', txt.lower().replace('它起作用了', '工作过'))
+        self.assertIn('CVD 4h 背离', txt)
         self.assertIn('EMA200 4H', txt)
         self.assertIn('funding', txt)
         self.assertNotIn('Supertrend', txt)
-        self.assertIn('Грейд A', txt)
+        self.assertIn('评级 A', txt)
         (notes2, _), st = self.run_prepare([], market=mk, state=st)
         self.assertEqual([n for n in notes2 if n[0].startswith('PUBLIC_REVIEW')], [])
         self.assertTrue(st['public_signals']['sent']['x1']['rv'])
@@ -285,27 +285,27 @@ class ReviewTests(Base):
     def test_no_filters_against_text(self):
         e = self.entry(cvd4h_agree='AGREE', f_ema200='PASS', funding_pass='PASS')
         (notes, _), st = self.run_prepare([], state={'notified': {}, 'public_signals': {'sent': {'z': e}}})
-        self.assertIn('ни один аннотационный фильтр не был против', [n for n in notes if n[0].startswith('PUBLIC_REVIEW')][0][1])
+        self.assertIn('所有注释过滤均未反对', [n for n in notes if n[0].startswith('PUBLIC_REVIEW')][0][1])
 
     def test_slippage_for_matched_real_trade(self):
         sent = {'x1': self.entry()}
         notes = ps.review_notes({'sent': sent}, {}, NOW, dict(ps.DEFAULTS), pf_trades=[{'signal_id': 'x1', 'entry': 100.4}])
-        self.assertIn('Проскальзывание входа vs сигнал: -0.40% (лучше', notes[0][1])    # SHORT вошёл выше цены сигнала — лучше
+        self.assertIn('滑点（入场 vs 信号）：-0.40% (更优', notes[0][1])    # 在价格上方输入空头 信号 - 更好
         notes = ps.review_notes({'sent': {'x2': self.entry()}}, {}, NOW, dict(ps.DEFAULTS), pf_trades=[{'signal_id': 'x2', 'entry': 99.6}])
-        self.assertIn('+0.40% (хуже', notes[0][1])
+        self.assertIn('+0.40% (较差', notes[0][1])
 
     def test_weekly_failure_counts(self):
         ps_ = {'sent': {'a': self.entry(), 'b': self.entry(f_ema200='PASS'), 'c': self.entry(r=0.5)}}
         n, cnt = ps.failure_counts(ps_, NOW)
         self.assertEqual(n, 2)
-        self.assertEqual(cnt['CVD 4ч'], 2)
+        self.assertEqual(cnt['CVD 4h 背离'], 2)
         self.assertEqual(cnt['EMA200 4H'], 1)
         txt = ps.weekly_summary_text({'models': {}}, {'loss_reasons': {'losses': n, 'counts': cnt}})
-        self.assertIn('Частые причины убытков', txt)
-        self.assertIn('CVD 4ч ×2', txt)
+        self.assertIn('常见亏损原因', txt)
+        self.assertIn('CVD 4h 背离 ×2', txt)
 
 
-# ---------------- сайзинг и плечо ----------------
+# ---------------- 尺寸和 杠杆 ----------------
 def sz(grade=None, stop_pct=3.0, max_lev=10, deposit=200.0, risk_pct=2.0, side='SHORT', **extra):
     entry = 100.0
     stop = entry * (1 + stop_pct / 100) if side == 'SHORT' else entry * (1 - stop_pct / 100)
@@ -329,14 +329,14 @@ class LeverageTests(unittest.TestCase):
         self.assertAlmostEqual(r['liq_price'], 100 * (1 - 0.1 + 0.005), places=6)
 
     def test_steps_down_until_liq_beyond_stop_plus_buffer(self):
-        # стоп 9%: 10× -> дистанция 9.5% < 10.5% ; 8× -> 12.0% >= 10.5%
+        # 止损 9%：10×->距离9.5%<10.5%； 8× -> 12.0% >= 10.5%
         r = sz(stop_pct=9.0, max_lev=10)
         self.assertEqual(r['leverage'], 8)
         self.assertGreaterEqual(r['liq_dist_pct'], 9.0 + 1.5)
         self.assertEqual(r['lev_stepped'], 1)
-        # стоп 12%: 6× -> 16.2% >= 13.5; 8× -> 12% < 13.5 ; значит 6×
+        # 止损 12%：6×->16.2%>=13.5； 8× -> 12% < 13.5;意味着 6×
         self.assertEqual(sz(stop_pct=12.0, max_lev=10)['leverage'], 6)
-        # B/C: 5× и при широком стопе 15%: 20-0.5=19.5 >= 16.5
+        # B/C：5× 和宽 止损 15%: 20-0.5=19.5 >= 16.5
         self.assertEqual(sz(stop_pct=15.0, max_lev=5)['leverage'], 5)
         self.assertEqual(sz(stop_pct=19.0, max_lev=5)['leverage'], 4)
 
@@ -352,7 +352,7 @@ class LeverageTests(unittest.TestCase):
         self.assertEqual(ps.mmr_for('X', None, {}), 0.005)
 
     def test_notional_cap_uses_chosen_leverage(self):
-        # узкий стоп 2% и риск 12% -> нужное плечо ~5.5×: A (10×) не капится, B (5×) капится
+        # 狭窄 止损 2% 和风险 12% -> 必要 杠杆 ~5.5×：A（10×）不滴水，B（5×）滴水
         a = sz(stop_pct=2.0, max_lev=10, risk_pct=12.0)
         b = sz(stop_pct=2.0, max_lev=5, risk_pct=12.0)
         self.assertFalse(a['capped'])
@@ -363,28 +363,28 @@ class LeverageTests(unittest.TestCase):
     def test_message_line_and_a_vs_b_in_prepare(self):
         txt = ps.format_message(row(stop=103.0), sz(stop_pct=3.0, max_lev=10), 'DOWNTREND', dict(ps.DEFAULTS, deposit_usd=200.0),
                                 equity=200.0)
-        self.assertIn('Плечо 10× (изолированная) · маржа $', txt)
-        self.assertIn('ликвидация ≈ 109.5', txt)
-        self.assertIn('Баланс $200.00 → риск с комиссией $4.00', txt)
-        self.assertIn('позиция $', txt)
-        self.assertIn('маржа 10× $', txt)
+        self.assertIn('杠杆 10×（逐仓）· 保证金 $', txt)
+        self.assertIn('强平价 ≈ 109.5', txt)
+        self.assertIn('余额 $200.00 → 含费风险 $4.00', txt)
+        self.assertIn('仓位 $', txt)
+        self.assertIn('保证金 10× $', txt)
         txt2 = ps.format_message(row(stop=109.0), sz(stop_pct=9.0, max_lev=10), 'DOWNTREND', dict(ps.DEFAULTS, deposit_usd=200.0))
-        self.assertIn('Плечо 8×', txt2)
-        self.assertIn('плечо снижено с 10×', txt2)
+        self.assertIn('杠杆 8×', txt2)
+        self.assertIn('杠杆已从 10× 下调', txt2)
 
 
 class LeverageIntegration(Base):
     def test_grade_a_gets_10x_and_b_5x(self):
         r = row()
-        mk = bars_for('DOGE', '1h', r['signal_open_ms'], vol_last=300.0)          # A (объём)
+        mk = bars_for('DOGE', '1h', r['signal_open_ms'], vol_last=300.0)          # A（体积）
         (notes, rep), st = self.run_prepare([r], market=mk, settings=dict(S, deposit_usd=100.0, risk_pct=12.0))
         a = self.sig(notes)[0][1]
         self.assertIn('[A]', a)
-        self.assertIn('Плечо 10× (изолированная)', a)
+        self.assertIn('杠杆 10×（逐仓）', a)
         (notes, rep), st = self.run_prepare([r], settings=dict(S, deposit_usd=100.0, risk_pct=12.0))
         b = self.sig(notes)[0][1]
         self.assertIn('[B]', b)
-        self.assertIn('Плечо 5× (изолированная)', b)
+        self.assertIn('杠杆 5×（逐仓）', b)
 
 
 if __name__ == '__main__':

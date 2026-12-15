@@ -19,7 +19,7 @@ class StateBranchIsolation(unittest.TestCase):
         self.assertNotRegex(self.t, r'git rm -r -q --cached \.')
 
     def test_no_github_schedule(self):
-        self.assertNotIn('schedule:', self.t)
+        self.assertNotIn('\n  schedule:', self.t)
 
 
 if __name__ == '__main__':

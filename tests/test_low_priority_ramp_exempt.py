@@ -1,5 +1,5 @@
-"""ROLLING_VWAP_REV_SHORT_15M и WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H: 1% риска даже на этапе разгона (не 0.5%),
-но никогда выше 1% — в том числе с бонусом серии. Флаг: risk_ramp.exempt_low_priority_models."""
+"""ROLLING_VWAP_REV_SHORT_15M 和 WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H：即使在阶段也有 1% 的风险 起步期 （不是0.5%），
+但绝不会高于 1% - 包括连胜奖金。标志：risk_ramp.exempt_low_priority_models。"""
 import unittest
 from unittest import mock
 
@@ -9,7 +9,7 @@ import test_public_extras as tx
 NOW, H, DAY = tx.NOW, tx.H, tx.DAY
 VWAP, WEAK, PUMP = tx.VWAP, tx.WEAK, 'PUMP_FADE_SHORT_15M_1H'
 RAMP = dict(tx.S, risk_ramp=dict(ps.DEFAULTS['risk_ramp']), only_a_signals=False,
-            streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=True))     # force_stage=None -> автоматический разгон
+            streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=True))     # force_stage=无 -> 自动 起步期
 
 
 def wins(n):
@@ -33,12 +33,12 @@ class ExemptTests(tx.Base):
         self.assertEqual(e['low_priority_models'], {VWAP: 0.5, WEAK: 1.0, PUMP: 1.0, 'VWAP_RANGE_REV_1H': 0.5})
         self.assertEqual(e['risk_pct'], 1.0)
         self.assertEqual(e['weighting']['priority_risk_pct'], 1.0)
-        # флаг пустой -> прежнее поведение: ×0.5
+        # 标志为空 -> 之前的行为：×0.5
         off = dict(RAMP, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], exempt_low_priority_models=[]))
         self.assertEqual(ps.apply_ramp(off, {'name': 'ramp'})['low_priority_models'], {VWAP: 0.25, WEAK: 0.5, PUMP: 0.5, 'VWAP_RANGE_REV_1H': 0.25})
 
     def test_sent_signal_of_low_priority_model_has_1pct_in_ramp(self):
-        for m, txt, pct in ((VWAP, 'риск с комиссией $0.40 (0.50%)', 0.5), (WEAK, 'риск с комиссией $0.80 (1.00%)', 1.0)):
+        for m, txt, pct in ((VWAP, '含费风险 $0.40 (0.50%)', 0.5), (WEAK, '含费风险 $0.80 (1.00%)', 1.0)):
             r = tx.row(strategy=m, symbol='DOGE', rid='x' + m)
             (notes, rep), st = self.prep([r])
             sig = self.sig(notes)
@@ -47,25 +47,25 @@ class ExemptTests(tx.Base):
             self.assertAlmostEqual(st['public_signals']['sent']['x' + m]['risk_pct'], pct, places=3)
 
     def test_streak_bonus_capped_at_1pct_for_them(self):
-        for m, txt in ((VWAP, 'риск с комиссией $0.40 (0.50%)'), (WEAK, 'риск с комиссией $0.80 (1.00%)')):
+        for m, txt in ((VWAP, '含费风险 $0.40 (0.50%)'), (WEAK, '含费风险 $0.80 (1.00%)')):
             r = tx.row(strategy=m, symbol='DOGE', rid='s' + m)
             (notes, rep), st = self.prep([r], sent=wins(3))
             sig = self.sig(notes)
             self.assertEqual(len(sig), 1, m)
-            self.assertIn(txt, sig[0][1], m)                                               # бонус серии не поднимает выше капа модели
+            self.assertIn(txt, sig[0][1], m)                                               # 连胜奖金不会将模型的上限提高到以上
             self.assertNotIn('1.50%', sig[0][1])
 
     def test_other_models_ramp_unchanged_and_streak_still_boosts_them(self):
-        r = tx.row(strategy=tx.SHORT1, symbol='DOGE', rid='o1')                 # без серии: 1% (разгон от 2%)
+        r = tx.row(strategy=tx.SHORT1, symbol='DOGE', rid='o1')                 # 无连胜：1%（起步期 2%起）
         (notes, _), st = self.prep([r])
-        self.assertIn('риск с комиссией $0.80 (1.00%)', self.sig(notes)[0][1])
+        self.assertIn('含费风险 $0.80 (1.00%)', self.sig(notes)[0][1])
         (notes, _), st = self.prep([tx.row(strategy=tx.SHORT1, symbol='SOL', rid='o2')], sent=wins(3))
-        self.assertIn('Серия 3✅ → риск 1.5%', self.sig(notes)[0][1])         # 1% × 1.5, кап 2.5% — как раньше
+        self.assertIn('连胜 3✅ → 风险 1.5%', self.sig(notes)[0][1])         # 1% × 1.5，上限 2.5% - 和以前一样
 
     def test_flag_off_restores_halving(self):
         off = dict(RAMP, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], exempt_low_priority_models=[]))
         (notes, _), st = self.prep([tx.row(strategy=VWAP, symbol='DOGE', rid='f1')], settings=off)
-        self.assertIn('риск с комиссией $0.20 (0.25%)', self.sig(notes)[0][1])            # 0.5% × 0.5
+        self.assertIn('含费风险 $0.20 (0.25%)', self.sig(notes)[0][1])            # 0.5% × 0.5
 
     def test_daily_protection_can_still_reduce_them(self):
         sent = {f'x{i}': {'ts': NOW - H, 'strategy': tx.SHORT2, 'symbol': f'X{i}', 'status': 'closed', 'r': -1.0,
@@ -73,7 +73,7 @@ class ExemptTests(tx.Base):
         s2 = dict(RAMP, protection=dict(ps.DEFAULTS['protection'], disabled_until=None))
         (notes, rep), st = self.prep([tx.row(strategy=VWAP, symbol='NEW', rid='p1')], sent=sent, settings=s2)
         self.assertEqual(rep['protection_tier'], 'REDUCE')
-        self.assertIn('риск с комиссией $0.20 (0.25%)', self.sig(notes)[0][1])            # 0.5% × 0.5
+        self.assertIn('含费风险 $0.20 (0.25%)', self.sig(notes)[0][1])            # 0.5% × 0.5
 
 
 if __name__ == '__main__':

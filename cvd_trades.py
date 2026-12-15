@@ -1,13 +1,13 @@
-"""Реальный поток сделок за последние 30–60 минут для краткосрочной CVD-пометки (только аннотация, никогда не блокирует).
+"""Real trade flow over the last 30-60 minutes for short-term CVD tagging (annotation only, never blocks).
 
-Источники по порядку: Binance USDT-M futures aggTrades (fapi.binance.com) -> Binance spot-зеркало (data-api.binance.vision, работает
-из США) -> публичные сделки BingX (/quote/trades, последние ~1000). isBuyerMaker=true означает агрессор-продавец (sell).
-fapi/api с IP раннеров GitHub (США) нередко отвечают HTTP 451 — тогда сработает зеркало либо BingX; какой источник дал данные,
-пишется в summary (только имя источника, без каких-либо данных счёта).
-Основной путь — 1m-свечи с taker-buy объёмом (ОДИН запрос покрывает все 60 минут даже у BTC; aggTrades у BTC за 6 запросов
-охватывает лишь ~1 минуту). aggTrades — запасной путь (если klines не отдаются), затем BingX trades.
-Пагинация Binance идёт назад по aggregate-id (fromId), с лимитом страниц на монету и запросов за запуск: для самых оборотистых
-монет окно покрывается не полностью — тогда используется реально покрытая часть (cov_min), а не выдумывается."""
+Sources in order: Binance USDT-M futures aggTrades (fapi.binance.com) -> Binance spot mirror (data-api.binance.vision, working
+from the USA) -> BingX public trades (/quote/trades, latest ~1000). isBuyerMaker=true 表示侵略者-卖方（出售）。
+fapi/api from IP runners of GitHub (USA) often respond with HTTP 451 - then the mirror or BingX will work;数据来源是什么，
+写在摘要中（只有来源名称，没有任何帐户数据）。
+主路 - 1m-K线 with taker-buy volume (ONE request covers all 60 minutes even for BTC; aggTrades for BTC for 6 requests
+仅约 1 分钟）。 aggTrades - 回退（如果未返回 K 线），则 BingX 进行交易。
+Binance pagination goes backwards by aggregate-id (fromId), with a limit of pages per coin and requests per launch: for the most resourceful
+coins, the window is not completely covered - then the actually covered part (cov_min) is used, and not made up."""
 import json
 import time
 import urllib.parse
@@ -38,7 +38,7 @@ def _sum(rows):
 
 
 def kline_window(fetch, url, symbol, now_ms, minutes, budget):
-    """1m-свечи Binance (taker-buy base volume = агрессивные покупки) за `minutes` мин: один запрос."""
+    """1m-K线 Binance (taker-buy base volume = aggressive purchases) for `minutes` min: one request."""
     if budget[0] <= 0:
         raise RuntimeError('budget')
     budget[0] -= 1
@@ -57,7 +57,7 @@ def kline_window(fetch, url, symbol, now_ms, minutes, budget):
 
 
 def binance_window(fetch, url, symbol, now_ms, minutes, max_pages, budget):
-    """-> {'buy','sell','cov_min','requests'} либо None. budget — список-счётчик [осталось запросов]."""
+    """-> {'buy','sell','cov_min','requests'} 或无。预算 — 列表计数器 [剩余请求]。"""
     def get(params):
         if budget[0] <= 0:
             raise RuntimeError('budget')
@@ -109,14 +109,14 @@ def bingx_window(fetch, symbol, now_ms, minutes, budget):
 
 
 class FlowFeed:
-    """Кэш и лимиты на один запуск; ошибки по источникам копятся в errors (коды без чувствительных данных)."""
+    """每次启动的缓存和限制； errors by source are accumulated into errors (codes without sensitive data)."""
 
     def __init__(self, cfg, fetch=None):
         self.cfg = cfg or {}
         self.fetch = fetch or http_json
         self.budget = [int(self.cfg.get('agg_max_requests', 24))]
         self.cache, self.errors, self.source, self.ok, self.fail = {}, [], None, 0, 0
-        self.t0 = None                          # отсчёт бюджета времени — с первого запроса, а не с создания провайдера
+        self.t0 = None                          # time budget counting - from the first request, and not from the creation of the provider
         self.dead = set()
 
     def window(self, symbol, now_ms, minutes=None):
@@ -143,7 +143,7 @@ class FlowFeed:
                     if len(self.errors) < 8:
                         self.errors.append(f'{name}:{code}')
                     if code in (451, 403, 418, 429) or (isinstance(e, OSError) and not hasattr(e, 'code')):
-                        self.dead.add(host)             # хост закрыт для IP — не долбим его снова в этом запуске
+                        self.dead.add(host)             # the host is closed for IP - we won’t hit it again in this launch
                     res = None
                 if res:
                     res['src'] = name
@@ -171,7 +171,7 @@ class FlowFeed:
 
 
 def flag(res, min_ratio=0.03, min_cov=3.0):
-    """'UP' / 'DOWN' / 'FLAT' по доле дельты в обороте; None — данных мало."""
+    """'UP' / 'DOWN' / 'FLAT' by delta share in turnover;无——数据不足。"""
     if not res or res['cov_min'] < min_cov:
         return None
     vol = res['buy'] + res['sell']

@@ -18,8 +18,8 @@ def mk(closes, vol=100.0, hl=0.0):
 
 
 def flat_then_spike(n=90, spike=6.0):
-    # чередование ±0.3 вокруг 100 (флэт), последний бар — резкий выброс вверх/вниз
-    closes = [100 + (1.0 if i % 2 else -1.0) for i in range(n)]   # путь ~2 за бар => ER мал даже при выбросе
+    # 围绕 100（持平）交替 ±0.3，最后一根柱线是急剧的上/下浪涌
+    closes = [100 + (1.0 if i % 2 else -1.0) for i in range(n)]   # 每条 ~2 个 => 即使有超调，ER 也很小
     closes[-1] = 100 + spike
     return mk(closes, hl=0.1)
 
@@ -30,7 +30,7 @@ class Calc(unittest.TestCase):
         vw, sd = vr.vwap_sigma(bars, 12)
         self.assertAlmostEqual(vw, 100.0)
         self.assertAlmostEqual(sd, (6 * 100) ** 0.5 / 12 ** 0.5, places=6)
-        # разный объём: тяжёлый бар тянет VWAP к себе
+        # 不同的成交量：一根粗棒将 VWAP 拉向自身
         b2 = mk([100] * 11 + [110])
         b2[-1]['v'] = 1100.0
         vw2, _ = vr.vwap_sigma(b2, 12)
@@ -53,7 +53,7 @@ class Signals(unittest.TestCase):
         px, tp, stop = z['reference_close'], z['take'], z['stop']
         self.assertEqual(tp, z['vwap_entry'])
         self.assertLess(tp, px)
-        self.assertAlmostEqual(px - tp, (stop - px) / 1.5, places=9)   # стоп = 1.5 расстояния до цели
+        self.assertAlmostEqual(px - tp, (stop - px) / 1.5, places=9)   # 止损 = 1.5 到目标的距离
         self.assertAlmostEqual(z['reward_r'], 0.6667, places=3)
         self.assertLess(z['er72'], 0.10)
 
@@ -88,7 +88,7 @@ class Signals(unittest.TestCase):
         z, st = vr.candidate('AAA', mk(closes))
         self.assertEqual(st, 'CANDIDATE')
         self.assertIsNotNone(z)
-        self.assertLess(z['stop_pct_actual'], 2.0)          # стоп не расширяется до 2%
+        self.assertLess(z['stop_pct_actual'], 2.0)          # 止损 不扩大到2%
         self.assertTrue(z['stop_below_live_min'])
 
 
@@ -123,7 +123,7 @@ class Journal(unittest.TestCase):
         self.assertEqual(pj.HOLDS[vr.NAME], 48)
         import public_signals as ps
         self.assertEqual(ps.DEFAULTS['time_exit']['bars_by_model'][vr.NAME], 48)
-        self.assertIn(vr.NAME, ps.DEFAULTS['active_models'])   # live с 14.12.2026 (ранее paper_only)
+        self.assertIn(vr.NAME, ps.DEFAULTS['active_models'])   # 2026 年 12 月 14 日起直播（之前仅限 paper_only）
         self.assertNotIn(vr.NAME, ps.DEFAULTS['paper_only_models'])
 
 

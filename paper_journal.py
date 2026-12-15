@@ -64,7 +64,7 @@ def _full_stop_target(entry, stop, side, slip):
 
 def with_full_stop_policy(candidate):
     """Opt new main-journal candidates into 2:1 on the complete planned risk."""
-    if candidate.get('fixed_take'):               # модели с собственной целью (VWAP_RANGE_REV_1H): тейк не пересчитывается
+    if candidate.get('fixed_take'):               # 具有自己目标的模型 (VWAP_RANGE_REV_1H)： 止盈 不重新计算
         return dict(candidate)
     c = dict(candidate, paper_target_policy=FULL_STOP_POLICY)
     c['signal_take_before_2r'] = c['take']
@@ -133,7 +133,7 @@ HOLDS={'CLAUDE_SHORT_4H_RESTORED':30,'KASKAD_SHORT_1H':12,
        'PUMP_FADE_SHORT_15M_1H':48,'VWAP_RANGE_REV_1H':48,'RS_LONG_VS_BTC_DOWN_1H':24,'NEWS_IMPULSE_15M':8,'LIQ_CONTINUATION_15M':8,'LIQ_REVERSAL_15M':8,'BREAKOUT_OI_VOL_4H':12,'OI_PRICE_EXPANSION_REAL_OI_SHORT_1H':12,'OI_PRICE_EXPANSION_REAL_OI_LONG_1H':12}
 HOLDS.update(ALIAS_HOLDS)
 FINAL={'closed','invalid','unverifiable'}
-# PUBLIC: scanner.py ставит 'time_exit' (выход по времени); по умолчанию прежнее значение 'timeout'
+# 公开：scanner.py 放置“time_exit”（出场 按时间）；默认值与“超时”相同
 TIME_EXIT_REASON='timeout'
 
 def _registration_result(audit, reason, accepted=False):
@@ -197,7 +197,7 @@ def register(journal, c, *, audit=None):
     if c.get('strategy')=='RS_LONG_VS_BTC_DOWN_1H':
         for k in ('rs_outperf_pct','rs_coin_ret_pct','rs_btc_ret_pct','rs_vol_ratio','rs_btc_regime','stop_pct_actual'):
             if k in c:record[k]=c[k]
-    if c.get('strategy')=='PUMP_FADE_SHORT_15M_1H':          # аннотации (памп, пометки launchpad/high-vol) сохраняются в журнале
+    if c.get('strategy')=='PUMP_FADE_SHORT_15M_1H':          # 注释（拉升、启动板/高容量标记）保存在日志中
         for k in ('pump_gain_pct','pump_high','pump_low','launchpad_high_vol','new_listing','atr_pct_1h','stop_pct_actual',
                   'trigger_tf','trigger_wick_frac','trigger_close_back','trigger_vol_ratio','trigger_signs','pump_target_1r'):
             if k in c:record[k]=c[k]

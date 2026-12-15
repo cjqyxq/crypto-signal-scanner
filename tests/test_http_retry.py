@@ -37,7 +37,7 @@ class RetryTests(unittest.TestCase):
         st = hr.Stats()
         doc, n, sl = self.run_seq([LIMIT] * 10, st)
         self.assertEqual(doc, LIMIT)
-        self.assertEqual(n, 4)                                   # 1 + 3 повтора
+        self.assertEqual(n, 4)                                   # 1 + 3 次
         self.assertEqual(len(sl), 3)
         self.assertEqual(st.exhausted, 1)
 
@@ -55,9 +55,9 @@ class RetryTests(unittest.TestCase):
         doc, n, sl = self.run_seq([LIMIT] * 10, st)
         self.assertEqual(doc, LIMIT)
         self.assertLessEqual(sum(sl), 2.5)
-        self.assertEqual(sl, [1.0])                              # 1 + 2 > 2.5 — следующий повтор не делается
+        self.assertEqual(sl, [1.0])                              # 1 + 2 > 2.5 - 下一次重复未完成
         self.assertEqual(st.exhausted, 1)
-        # бюджет общий: при исчерпании повторов уже нет
+        # 总预算：用完后不再重复
         doc2, n2, sl2 = self.run_seq([LIMIT] * 10, st)
         self.assertEqual(n2, 2 if sum(sl) + 1 <= 2.5 else 1)
         self.assertLessEqual(st.slept, 2.5)
@@ -77,7 +77,7 @@ class ScannerWiringTests(unittest.TestCase):
         self.assertEqual(doc, OK)
         self.assertEqual(m.call_count, 2)
         self.assertEqual(sl.call_count, 1)
-        # другие хосты и POST не повторяются
+        # 其他主机和POST不重复
         with mock.patch.object(scanner, '_http_json_once', return_value=LIMIT) as m, mock.patch.object(hr.time, 'sleep') as sl:
             scanner.http_json('https://api.bitget.com/x')
             scanner.http_json('https://open-api.bingx.com/x', post={'a': 1})

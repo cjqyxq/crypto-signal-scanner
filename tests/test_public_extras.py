@@ -1,4 +1,4 @@
-"""Грейд A/B/C, шок BTC, ATR-фильтр, выход по времени, only_a_signals, статистика, 5 live-моделей."""
+"""评级 A/B/C，冲击BTC，ATR-过滤, 出场 按时间、only_a_signals、统计、5 个实时模型。"""
 import json
 import tempfile
 import unittest
@@ -12,7 +12,7 @@ import public_stats as pst
 H = 3_600_000
 DAY = ps.DAY_MS
 NOW = 1_800_000_000_000 // DAY * DAY + 10 * H
-S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))   # тесты по умолчанию — полный этап   # легаси-тесты старой схемы риска; новая схема — tests/test_risk_stages.py
+S = dict(ps.DEFAULTS, risk_ramp=dict(ps.DEFAULTS['risk_ramp'], force_stage='full'), daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))   # 默认测试 - 旧风险方案的全阶段遗留测试；新方案-tests/test_risk_stages.py
 SHORT1 = 'OI_PRICE_EXPANSION_PROXY_SHORT_1H'
 SHORT2 = 'MTF_LAB_WEEKLY_FLIP_SHORT_1H'
 LONG = 'BULL_TREND_V1_SWEEP_REVERSAL_LONG_1H'
@@ -40,7 +40,7 @@ def bars_for(symbol, frame, last_t, n=60, rng=0.015, vol_last=100.0, vol=100.0, 
 
 
 def btc_1h(last_t, change_1h=0.0, change_4h=0.0, n=30):
-    """BTC 1h: плоско, затем изменение на последних барах."""
+    """BTC 1 小时：持平，然后在最后一根柱上发生变化。"""
     out = []
     for i in range(n):
         t = last_t - (n - 1 - i) * H
@@ -93,17 +93,17 @@ class GradingTests(Base):
         mk = bars_for('DOGE', '1h', r['signal_open_ms'], vol_last=300.0)
         (notes, rep), st = self.run_prepare([r], market=mk)
         self.assertIn('[A]', notes[0][1])
-        self.assertIn('Грейд A', notes[0][1])
+        self.assertIn('评级 A', notes[0][1])
 
     def test_grade_c_not_sent_but_tracked_with_outcome(self):
-        # узкий DOGE-стоп 12% => 0 баллов за стоп, режим RANGE
+        # 窄DOGE-止损 12% => 0 分 止损, 量程模式
         r = row(stop=112.0, take=76.0)
         (notes, rep), st = self.run_prepare([r], regime='RANGE')
         self.assertEqual(notes, [])
         self.assertIn('GRADE_C_NOT_SENT_PAPER_TRACKED', self.reasons(rep))
         v = st['public_signals']['virtual'][r['id']]
         self.assertEqual(v['grade'], 'C')
-        # исход считается: журнал закрывает позицию и R попадает в виртуальную книгу
+        # 考虑结果：期刊平仓，R 进入虚拟书籍
         closed = {'id': r['id'], 'strategy': r['strategy'], 'symbol': 'DOGE', 'status': 'closed',
                   'net_r': -1.0, 'exit_ms': NOW, 'reason': 'time_exit'}
         v['status'] = 'closed'; v['r'] = -1.0; v['closed_ms'] = NOW; v['exit_reason'] = 'time_exit'
@@ -245,13 +245,13 @@ class TimeExitTests(Base):
     def test_message_line_per_timeframe(self):
         r1 = row()
         (notes, rep), st = self.run_prepare([r1])
-        self.assertIn('Выход по времени: через 24 св. (~24ч), если нет тейка/стопа', notes[0][1])
+        self.assertIn('按时间出场: 24 根 1h K线后 (~24h), 若无止盈/止损', notes[0][1])
         r15 = row(strategy=VWAP, frame='15m', symbol='QQQ')
         (notes, rep), st = self.run_prepare([r15])
-        self.assertIn('Выход по времени: через 48 св. (~12ч), если нет тейка/стопа', notes[0][1])
+        self.assertIn('按时间出场: 48 根 15m K线后 (~12h), 若无止盈/止损', notes[0][1])
         r4 = row(strategy=WEAK, frame='4h', symbol='ZZZ')
         (notes, rep), st = self.run_prepare([r4])
-        self.assertIn('через 12 св. (~48ч)', notes[0][1])
+        self.assertIn('按时间出场: 12 根 4h K线后 (~48h), 若无止盈/止损', notes[0][1])
 
     def test_journal_closes_by_time_exit_at_close(self):
         base = 1_800_000_000_000 - (1_800_000_000_000 % H)
@@ -267,7 +267,7 @@ class TimeExitTests(Base):
         self.assertEqual(r['status'], 'closed')
         self.assertEqual(r['reason'], 'time_exit')
         self.assertEqual(r['bars_held'], 3)
-        self.assertAlmostEqual(r['exit'], bars[4]['c'], delta=0.1)   # close свечи выхода (± проскальзывание)
+        self.assertAlmostEqual(r['exit'], bars[4]['c'], delta=0.1)   # close K线 出场 （±滑移）
 
     def test_default_reason_stays_timeout_without_public_patch(self):
         self.assertEqual(pj.TIME_EXIT_REASON in ('timeout', 'time_exit'), True)
@@ -319,7 +319,7 @@ class StatsTests(Base):
 
 
 class RiskScaleTests(Base):
-    """Риск до 2%: веса 2 / 1.5 / 1, low-priority 1%, дневной лимит −6.7% (защита −2%/−3%)."""
+    """风险高达2%：权重2/1.5/1，低优先级1%，每日限额-6.7%（风控保护 −2%/−3%)."""
 
     def test_new_risk_constants(self):
         s = ps.load_settings('/nonexistent')
@@ -347,7 +347,7 @@ class RiskScaleTests(Base):
         def sent(n):
             return {f'x{i}': {'ts': NOW - H, 'strategy': SHORT2, 'symbol': f'X{i}', 'status': 'closed', 'r': -1.0,
                               'closed_ms': NOW - H, 'risk_pct': 2.0} for i in range(n)}
-        # −2% — ещё можно (риск ×0.5), −4% — защита (стоп, но не жёсткий лимит), −8% — жёсткий лимит −6.7%
+        # −2% — 仍有可能（风险×0.5），−4% —风控保护 (止损，但不是硬限制），-8% — 硬限制 -6.7%
         for n, halted, sent_n in ((1, False, 1), (2, False, 0), (3, False, 0), (4, True, 0)):
             st = {'notified': {}, 'public_signals': {'sent': sent(n), 'virtual': {}, 'skip_log': [], 'seen_skips': {}}}
             (notes, rep), st = self.run_prepare([row(symbol='NEW')], state=st)
@@ -356,8 +356,8 @@ class RiskScaleTests(Base):
 
 
 class RampTests(Base):
-    """Разгон риска: пока закрытых live-сигналов < 10 — риск и веса ×0.5 (макс. 1%), затем 2%."""
-    RAMP = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))                       # force_stage=None -> автоматический выбор
+    """起步期 风险：目前已关闭直播-信号 < 10 – 风险和权重 ×0.5（最大 1%），然后 2%。"""
+    RAMP = dict(ps.DEFAULTS, daily_report_telegram=False, only_a_signals=False, majors_only=dict(ps.DEFAULTS['majors_only'], auto=False), streak_boost=dict(ps.DEFAULTS['streak_boost'], enabled=False), risk_stages=dict(ps.DEFAULTS['risk_stages'], enabled=False))                       # force_stage=None -> 自动选择
 
     def sent_closed(self, n, r=1.0, risk=1.0):
         return {f'c{i}': {'ts': NOW - 3 * DAY, 'strategy': SHORT2, 'symbol': f'C{i}', 'status': 'closed', 'r': r,
@@ -373,7 +373,7 @@ class RampTests(Base):
             st = {'sent': self.sent_closed(n)}
             self.assertEqual(ps.ramp_stage(st, s)['name'], name, n)
         st = {'sent': self.sent_closed(9)}
-        st['sent']['open1'] = {'ts': NOW, 'strategy': SHORT1, 'status': 'open'}   # открытые не считаются
+        st['sent']['open1'] = {'ts': NOW, 'strategy': SHORT1, 'status': 'open'}   # 打开的不算数
         self.assertEqual(ps.ramp_stage(st, s)['count'], 9)
 
     def test_offset_and_force_override(self):
@@ -388,7 +388,7 @@ class RampTests(Base):
     def test_counter_survives_pruning(self):
         st = {'sent': self.sent_closed(6)}
         ps.ramp_stage(st, self.RAMP)
-        st['sent'] = {}                                              # журнал почищен
+        st['sent'] = {}                                              # 日记帐已清除
         st['sent'].update(self.sent_closed(0))
         self.assertEqual(ps.ramp_stage(st, self.RAMP)['count'], 6)
         st['sent'] = {f'n{i}': dict(v, strategy=SHORT1) for i, v in enumerate(self.sent_closed(4).values())}
@@ -401,16 +401,16 @@ class RampTests(Base):
                          (1.0, 1.0, 0.75, 0.5))
         self.assertEqual(w['default_risk_pct'], {LONG: 0.75})
         self.assertEqual(w['default_risk_pct_other'], 1.0)
-        self.assertEqual(e['low_priority_models'], {VWAP: 0.5, WEAK: 1.0, 'PUMP_FADE_SHORT_15M_1H': 1.0, 'VWAP_RANGE_REV_1H': 0.5})   # исключены из рампа (exempt_low_priority_models)
+        self.assertEqual(e['low_priority_models'], {VWAP: 0.5, WEAK: 1.0, 'PUMP_FADE_SHORT_15M_1H': 1.0, 'VWAP_RANGE_REV_1H': 0.5})   # 从斜坡中排除（exempt_low_priority_models）
         f = ps.apply_ramp(self.RAMP, {'name': 'full'})
         self.assertEqual((f['risk_pct'], f['weighting']['positive_risk_pct'], f['low_priority_models'][VWAP]), (2.0, 1.5, 0.5))
 
     def test_ramp_signal_risk_and_stage_line(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(3), settings=self.RAMP)
         text = notes[0][1]
-        self.assertIn('риск с комиссией $0.80 (1.00%)', text)
-        self.assertIn('вес 1% риска', text)
-        self.assertIn('Этап: разгон 3/10, риск до 1%', text)
+        self.assertIn('含费风险 $0.80 (1.00%)', text)
+        self.assertIn('权重 1% 风险', text)
+        self.assertIn('阶段: 起步期 3/10, 风险上限 1%', text)
         self.assertEqual(rep['risk_stage']['name'], 'ramp')
 
     def test_ramp_default_weights_per_model(self):
@@ -421,8 +421,8 @@ class RampTests(Base):
     def test_full_stage_after_ten_closed(self):
         (notes, rep), st = self.run_prepare([row()], state=self.state(10), settings=self.RAMP)
         text = notes[0][1]
-        self.assertIn('риск с комиссией $1.60 (2.00%)', text)
-        self.assertIn('Этап: полный риск', text)
+        self.assertIn('含费风险 $1.60 (2.00%)', text)
+        self.assertIn('阶段: 全额风险', text)
         w = st['public_signals']['weights']['models']
         self.assertEqual([w[m]['risk_pct'] for m in (SHORT1, SHORT2, LONG, VWAP, WEAK)], [2.0, 2.0, 1.5, 0.5, 1.0])
 
@@ -430,7 +430,7 @@ class RampTests(Base):
         state = self.state(9)
         (notes, rep), state = self.run_prepare([], state=state, settings=self.RAMP)
         self.assertEqual(state['public_signals']['weights']['models'][SHORT1]['risk_pct'], 1.0)
-        state['public_signals']['sent']['c0b'] = dict(state['public_signals']['sent']['c0'], symbol='C0B')   # 10-я закрытая
+        state['public_signals']['sent']['c0b'] = dict(state['public_signals']['sent']['c0'], symbol='C0B')   # 10日关闭
         (notes, rep), state = self.run_prepare([], state=state, settings=self.RAMP)
         self.assertEqual(rep['risk_stage']['name'], 'full')
         self.assertEqual(state['public_signals']['weights']['models'][SHORT1]['risk_pct'], 2.0)
@@ -438,7 +438,7 @@ class RampTests(Base):
     def test_force_full_with_no_closed_trades(self):
         s = dict(self.RAMP, risk_ramp=dict(self.RAMP['risk_ramp'], force_stage='full'))
         (notes, rep), st = self.run_prepare([row()], state=self.state(0), settings=s)
-        self.assertIn('риск с комиссией $1.60 (2.00%)', notes[0][1])
+        self.assertIn('含费风险 $1.60 (2.00%)', notes[0][1])
 
     def test_daily_loss_limit_is_6_7pct_in_both_stages(self):
         for n_closed, risk, losses, halted in ((3, 1.0, 7, True), (3, 1.0, 6, False), (12, 2.0, 4, True), (12, 2.0, 3, False)):
@@ -452,7 +452,7 @@ class RampTests(Base):
 
     def test_stage_in_weekly_summary(self):
         txt = ps.weekly_summary_text({'models': {}}, None, ps.stage_line({'name': 'ramp', 'count': 4, 'threshold': 10, 'cap': 1.0}))
-        self.assertIn('Этап: разгон 4/10, риск до 1%', txt)
+        self.assertIn('阶段: 起步期 4/10, 风险上限 1%', txt)
 
 
 class FiveLiveModelsTests(Base):
@@ -468,7 +468,7 @@ class FiveLiveModelsTests(Base):
         for sym in ('S1-USDT', 'S2-USDT', 'LG-USDT'):
             self.assertIn(sym, joined)
         low = [t for t in text if VWAP in t or WEAK in t]
-        self.assertEqual(len(low), 1)                          # оригинальные три первыми; в 4-й слот — одна из low-priority
+        self.assertEqual(len(low), 1)                          # 原三第一；在第四个插槽中 - 低优先级之一
         self.assertTrue(any('MAX_SIGNALS_PER_DAY' in x for x in self.reasons(rep)))
 
     def test_paper_only_never_sent_and_do_not_use_slots(self):

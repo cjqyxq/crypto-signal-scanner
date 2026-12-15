@@ -1,14 +1,14 @@
-"""PUMP_FADE_SHORT_15M_1H — «Отскок после пампа на слабом фоне», ТОЛЬКО paper (в Telegram не уходит, live не бывает).
+"""PUMP_FADE_SHORT_15M_1H - “反弹后 拉升 在弱背景下”，只有纸质（它不会发送到 Telegram，也不会实时发生）。
 
-1) Памп: за последние 2–8 часов (15m/1h-свечи) символ вырос >= pump_min_pct (15%) от локального минимума до последующего максимума
-   (30%+ тоже считается). Широкая вселенная: все USDT-перпетуалы BingX с оборотом >= min_quote_volume_usd; предварительно отбираются по
-   тикеру (high24h/low24h − 1 >= порога) — один запрос на всех, затем 15m-свечи только для отобранных.
-   Пометка «launchpad/high-vol»: ATR% (1h) >= atr_tag_pct или история короче new_listing_days дневных свечей (новые листинги).
-2) Триггер слабости (последняя закрытая свеча 15m или 1h): отбой от сопротивления (максимум пампа или недавний свинг-хай): верхняя тень
-   >= 50% диапазона свечи ИЛИ закрытие обратно под уровнем; объём последних 3 баров < 75% (`vol_decline_ratio`) среднего объёма баров
-   пампа; медвежья свеча (close < open) с закрытием в нижней половине диапазона. Нужно любые 2 из 3 признаков (`min_signs`).
-3) Вход — шорт по закрытию триггера; стоп выше максимума пампа + буфер, но не ближе 2% (правило минимального стопа); цели 1R/2R; выход по
-   времени — как у модели на этом ТФ. Все фильтры режима BTC/шока лишь АННОТИРУЮТСЯ (what-if), вход не блокируют."""
+1) 拉升：过去 2-8 小时内（15m/1h-K线) 符号从局部最小值增长到随后的最大值 >= Pump_min_pct (15%)
+   （30%+ 也算）。 Wide Universe：所有营业额 >= min_quote_volume_usd 的 BingX USDT 永续合约；预选者
+   代码 (high24h/low24h − 1 >= 阈值) - 每个人一个请求，然后 15m-K线 只针对选定的人。
+   标签“launchpad/high-vol”：ATR% (1h) >= atr_tag_pct 或历史记录短于每日 new_listing_days K线 （新列表）。
+2) 弱势触发（最后关闭 K线 15m或1h）：阻力反弹（最大 拉升 或近期波动高点）：上影线
+   >= 50% 范围 K线 或收盘回落至该水平下方；最后 3 个柱的成交量 < 平均柱成交量的 75% (`vol_decline_ratio`)
+   拉升;看跌的 K线 （收盘价 < 开盘价）收盘价位于该范围的下半部分。需要 3 个符号中的任意 2 个 (`min_signs`)。
+3) 入场 — 空单(SHORT) 关闭扳机； 止损 高于最大值 拉升 + 缓冲，但不低于 2%（最低规则 止损）； 1R/2R目标； 出场 通过
+   时间 - 就像这个 TF 上的模型一样。全部 过滤 BTC/冲击模式仅注释（假设）， 入场 不要阻止。"""
 import time
 from concurrent.futures import ThreadPoolExecutor
 from math import isfinite
@@ -26,7 +26,7 @@ DEFAULT = {'enabled': True, 'pump_min_pct': 15.0, 'pump_min_hours': 2, 'pump_max
 
 
 def parse_klines(doc, now_ms, step):
-    """Закрытые свечи BingX v3 -> [{'t','o','h','l','c','v'}] по возрастанию."""
+    """关闭 K线 BingX v3 -> [{'t','o','h','l','c','v'}] 上升。"""
     if not _ok(doc):
         raise ValueError('klines: bad response')
     out = []
@@ -43,7 +43,7 @@ def parse_klines(doc, now_ms, step):
 
 
 def universe_prefilter(raw_doc, cfg):
-    """Тикер BingX -> список символов, у которых за 24ч high/low − 1 >= порога пампа (широкая вселенная без отсечения топ-N)."""
+    """BingX 股票代码 -> 24 小时内最高/最低价 − 1 >= 阈值的交易品种列表 拉升 （没有前 N 个截止的广阔宇宙）。"""
     if not _ok(raw_doc):
         return []
     out = []
@@ -67,17 +67,17 @@ def universe_prefilter(raw_doc, cfg):
 
 
 def find_pump(bars15, cfg):
-    """Памп по 15m-свечам: максимум в пределах последних pump_max_hours, минимум — в окне pump_min..pump_max часов до него и раньше него.
-    -> {'gain_pct','low','high','low_i','high_i'} либо None."""
+    """拉升 15m-K线：最后一个 Pump_max_hours 内的最大值，最小值 - 在之前和之前的 Pump_min..pump_max 小时窗口内。
+    -> {'gain_pct','low','high','low_i','high_i'} 或无。"""
     n = len(bars15)
     if n < 12:
         return None
     max_bars = int(float(cfg['pump_max_hours']) * 4)
     min_bars = int(float(cfg['pump_min_hours']) * 4)
-    max_gap = max_bars - 1                                           # от минимума до максимума не больше 8 часов
+    max_gap = max_bars - 1                                           # 从最短到最长不超过8小时
     best = None
-    for i in range(n):                                               # i — бар локального минимума
-        if n - 1 - i > max_bars + 8:                                 # памп должен быть «недавним»
+    for i in range(n):                                               # i — 局部最小条
+        if n - 1 - i > max_bars + 8:                                 # 拉升 必须是“最近”的
             continue
         low = bars15[i]['l']
         j_lo, j_hi = i + min_bars, min(n - 1, i + max_gap)
@@ -85,7 +85,7 @@ def find_pump(bars15, cfg):
             continue
         top_j = max(range(j_lo, j_hi + 1), key=lambda k: bars15[k]['h'])
         top = bars15[top_j]['h']
-        # «начало пампа»: ПОСЛЕДНИЙ бар, чей минимум не выше low + 2% (иначе плоская база до резкого скачка растягивает окно)
+        # “开始 拉升": 最低价不高于最低价 + 2% 的最后一根柱（否则在急剧跳跃拉伸窗口之前是平坦的底部）
         start = max(k for k in range(i, top_j) if bars15[k]['l'] <= low * 1.02)
         if top_j - start < min_bars:
             continue
@@ -126,7 +126,7 @@ def aggregate_1h(bars15):
 
 
 def _resistance_levels(bars, i_trig, pump_high):
-    """Максимум пампа и недавние свинг-хаи (локальные максимумы) до триггера."""
+    """最大 拉升 以及触发前的近期波动高点（局部高点）。"""
     lv = [pump_high]
     lo = max(1, i_trig - 12)
     for k in range(lo, i_trig - 1):
@@ -136,18 +136,18 @@ def _resistance_levels(bars, i_trig, pump_high):
 
 
 def weakness_trigger(bars, pump_high, pump_start_i_by_time, cfg):
-    """Триггер слабости на последней закрытой свече списка bars (15m или 1h). -> dict с деталями либо None.
+    """最后收盘时的弱势触发 K线 酒吧列表（15m 或 1h）。 -> 包含详细信息或无的字典。
 
-    Три признака: (1) отбой от сопротивления (верхняя тень >= wick_frac диапазона у уровня ИЛИ закрытие обратно под уровнем),
-    (2) объём последних vol_recent_bars баров < vol_decline_ratio (по умолчанию 75%) среднего объёма баров пампа,
-    (3) медвежья свеча с закрытием в нижней половине диапазона. Нужно >= min_signs (по умолчанию 2) из 3."""
+    三个迹象：(1) 从阻力位反弹（上影线 >= 该水平范围的 wick_frac 或收盘回低于该水平），
+    (2) 最近 vol_recent_bars 柱的成交量 < 平均柱成交量的 vol_decline_ratio （默认 75%） 拉升,
+    （3）看跌 K线 收盘价位于该范围的下半部分。需要 >= min_signs（默认 2）为 3。"""
     if len(bars) < 8:
         return None
     b = bars[-1]
     rng = b['h'] - b['l']
     if rng <= 0:
         return None
-    bearish = bool(b['c'] < b['o'] and (b['c'] - b['l']) <= 0.5 * rng)      # (3) медвежья, закрытие в нижней половине
+    bearish = bool(b['c'] < b['o'] and (b['c'] - b['l']) <= 0.5 * rng)      # （3）看跌，收于下半部
     tol = float(cfg['level_tol_pct']) / 100
     upper_wick = b['h'] - max(b['o'], b['c'])
     levels = _resistance_levels(bars, len(bars) - 1, pump_high)
@@ -155,11 +155,11 @@ def weakness_trigger(bars, pump_high, pump_start_i_by_time, cfg):
     lvl = max(touched) if touched else pump_high
     wick_ok = bool(touched and upper_wick >= float(cfg['wick_frac']) * rng and b['h'] >= lvl * (1 - tol))
     close_back = bool(touched and b['c'] < lvl <= b['h'])
-    rejection = wick_ok or close_back                                         # (1) отбой от уровня
+    rejection = wick_ok or close_back                                         # (1) 水平反弹
     recent = bars[-int(cfg['vol_recent_bars']) - 1:-1]
     pump_bars = [x for x in bars if pump_start_i_by_time <= x['t'] < b['t']]
     vol_ratio = None
-    volume_ok = False                                                          # (2) спад объёма
+    volume_ok = False                                                          # (2)成交量下降
     if recent and len(pump_bars) >= 3:
         v_recent = sum(x['v'] for x in recent) / len(recent)
         v_pump = sum(x['v'] for x in pump_bars) / len(pump_bars)
@@ -174,7 +174,7 @@ def weakness_trigger(bars, pump_high, pump_start_i_by_time, cfg):
 
 
 def candidate(symbol, bars15, now_ms, cfg, tags=None):
-    """-> (кандидат | None, статус). bars15 — закрытые 15m-свечи. Проверяются триггеры 15m и 1h."""
+    """->（候选人 | 无，状态）。酒吧 15 — 封闭 15m-K线。检查触发器 15m 和 1h。"""
     c = dict(DEFAULT, **(cfg or {}))
     if len(bars15) < 36:
         return None, 'DATA_MISSING'
@@ -192,7 +192,7 @@ def candidate(symbol, bars15, now_ms, cfg, tags=None):
             continue
         px = bars[-1]['c']
         stop = pump['high'] * (1 + float(c['stop_buffer_pct']) / 100)
-        stop = max(stop, px * (1 + float(c['min_stop_pct']) / 100))          # правило минимального стопа 2%
+        stop = max(stop, px * (1 + float(c['min_stop_pct']) / 100))          # 最低限度规则 止损 2%
         sp = (stop - px) / px * 100
         if sp > float(c['max_stop_pct']):
             return None, 'STOP_TOO_WIDE'
@@ -210,7 +210,7 @@ def candidate(symbol, bars15, now_ms, cfg, tags=None):
 
 
 def scan(state, now_ms, cfg, fetch, sleep=time.sleep):
-    """Широкая вселенная -> кандидаты. -> (список кандидатов, info). Никогда не бросает исключений."""
+    """广阔的宇宙 -> 候选人。 ->（候选人名单，信息）。从不抛出异常。"""
     c = dict(DEFAULT, **(cfg or {}))
     info = {'prefiltered': 0, 'checked': 0, 'candidates': 0, 'errors': [], 'status': 'OK'}
     if not c.get('enabled', True):

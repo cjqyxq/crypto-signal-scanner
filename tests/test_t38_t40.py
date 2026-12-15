@@ -1,4 +1,4 @@
-"""t38 CVD (aggTrades/klines/fallback), t39 (time-exit alert, majors_only, ранкинг, ликвидации), t40 (4H-фильтры, what-if)."""
+"""t38 CVD（aggTrades/klines/fallback），t39（时间退出警报，majors_only，排名， 强平), t40 (4H-过滤, what-if)."""
 import io
 import json
 import sys
@@ -28,7 +28,7 @@ def agg_page(rows):
 
 
 class AggFake:
-    """Историю сделок отдаёт постранично: id 1..N, по минуте на сделку, buyer-maker = sell."""
+    """交易历史逐页显示：id 1..N，每笔交易一分钟，买家-制造商=卖出。"""
 
     def __init__(self, n=3000, sell_every=3, now=NOW, klines=None):
         self.klines = klines
@@ -53,8 +53,8 @@ class CvdTradesTests(unittest.TestCase):
         res = cvd_trades.binance_window(f, cvd_trades.SOURCES[0][1], 'BTC', NOW, 60, 6, [50])
         self.assertAlmostEqual(res['buy'] + res['sell'], 3000, delta=1)
         self.assertGreater(res['sell'], 900)
-        self.assertEqual(cvd_trades.flag(res), 'UP')             # sells = 1/3 -> buy-перевес
-        self.assertLess(res['cov_min'], 60)                      # 3000 сек = 50 мин истории
+        self.assertEqual(cvd_trades.flag(res), 'UP')             # 卖出 = 1/3 -> 买入超配
+        self.assertLess(res['cov_min'], 60)                      # 3000 秒 = 50 分钟历史记录
         self.assertEqual(res['requests'], 4)
 
     def test_flag_requires_coverage(self):
@@ -92,7 +92,7 @@ class CvdTradesTests(unittest.TestCase):
         r = feed.window('BTC', NOW)
         self.assertEqual(r['src'], 'binance_spot_mirror_klines1m')
         feed.window('ETH', NOW)
-        self.assertEqual(sum(1 for e in feed.errors if 'binance_futures' in e), 1)   # мёртвый хост не долбим повторно
+        self.assertEqual(sum(1 for e in feed.errors if 'binance_futures' in e), 1)   # 我们不会重新刺穿死去的主机
         self.assertEqual(feed.summary()['agg_source'], 'binance_spot_mirror_klines1m')
 
     def test_fallback_to_bingx_trades(self):
@@ -212,7 +212,7 @@ class Filters4hTests(unittest.TestCase):
 
     def test_rsi_extreme_flag_and_line(self):
         sig = (NOW // H4) * H4 - 2 * H4
-        mk = {('XRP', '4h'): bars4h(300, sig + H4 * 3, 0.02)}      # параболический рост -> RSI > 75
+        mk = {('XRP', '4h'): bars4h(300, sig + H4 * 3, 0.02)}      # 抛物线增长 -> RSI > 75
         a = filters4h.annotate({'symbol': 'XRP', 'side': 'LONG', 'signal_open_ms': sig, 'frame': '4h'}, mk)
         self.assertEqual(a['f_rsi'], 'FAIL')
         line = filters4h.line(a)
@@ -228,11 +228,11 @@ class FlagsInSignalsTests(Base):
     def test_flags_stored_and_line_in_message_and_never_block(self):
         r = row(symbol='XRP')
         mk = bars_for('XRP', '1h', r['signal_open_ms'], vol_last=300.0)
-        mk[('XRP', '4h')] = bars4h(300, r['signal_open_ms'], 0.002)          # SHORT против растущего тренда -> фильтры FAIL
+        mk[('XRP', '4h')] = bars4h(300, r['signal_open_ms'], 0.002)          # 针对日益增长的趋势做空 -> 过滤 FAIL
         mk.update(btc_1h(r['signal_open_ms'], 0.0))
         (notes, rep), st = self.run_prepare([r], market=mk)
         sent = self.sig(notes)
-        self.assertEqual(len(sent), 1)                                        # фильтры не блокируют
+        self.assertEqual(len(sent), 1)                                        # 过滤 不要阻止
         self.assertIn('4H: EMA50 ❌ EMA200 ❌', sent[0][1])
         v = st['public_signals']['sent'][r['id']]
         for k in ('f_ema50', 'f_ema200', 'f_rsi', 'f_st', 'atr_flag', 'shock', 'grade'):
@@ -246,9 +246,9 @@ class FlagsInSignalsTests(Base):
         self.assertEqual(w['EMA50 4H']['pass']['n'], 3)
         self.assertEqual(w['EMA50 4H']['fail']['n'], 1)
         self.assertEqual(w['EMA50 4H']['pass']['pf'], 3.0)
-        self.assertEqual(w['CVD 4ч']['fail']['n'], 1)
+        self.assertEqual(w['CVD 4h']['fail']['n'], 1)
         lines = ps.whatif_lines(w)
-        self.assertTrue(any('EMA50 4H: прошли n=3, PF 3.00 | не прошли n=1' in x for x in lines))
+        self.assertTrue(any('通过 n=3, PF 3.00 | 未通过 n=1' in x for x in lines))
 
     def test_whatif_in_summary_and_weekly_text(self):
         book = {'a': {'status': 'closed', 'r': 1.0, 'strategy': 'M', 'f_st': 'PASS', 'closed_ms': NOW},
@@ -257,7 +257,7 @@ class FlagsInSignalsTests(Base):
         self.assertEqual(summ['whatif']['Supertrend 4H']['pass']['n'], 1)
         txt = ps.weekly_summary_text({'models': {}}, summ)
         self.assertIn('Supertrend 4H', txt)
-        self.assertIn('What-if', txt)
+        self.assertIn('假设性过滤', txt)
 
 
 # ---------------- t39 ----------------
@@ -275,7 +275,7 @@ class TimeExitAlertTests(Base):
         al = [n for n in notes if n[0] == 'PUBLIC_TIMEEXIT:x1']
         self.assertEqual(len(al), 1)
         self.assertIn('DOGE SHORT', al[0][1])
-        self.assertIn('закройте вручную', al[0][1])
+        self.assertIn('手动平仓', al[0][1])
         self.assertIn('+0.33R', al[0][1])
         (notes2, _), st = self.run_prepare([], market=mk, state=st)
         self.assertEqual([n for n in notes2 if n[0].startswith('PUBLIC_TIMEEXIT')], [])
@@ -308,11 +308,11 @@ class MajorsTests(Base):
         self.assertIn('BTC-USDT', txt)
         self.assertNotIn('DOGE-USDT', txt)
         self.assertIn('MAJORS_ONLY', self.reasons(rep))
-        self.assertIn('только мажоры', txt)
+        self.assertIn('仅主流币', txt)
 
     def test_auto_after_shock_and_protection(self):
         s = dict(S, majors_only=dict(S['majors_only'], auto=True))
-        mk = btc_1h(row()['signal_open_ms'], change_1h=2.0)          # UP-шок: SHORT блокируется шоком, но флаг включается
+        mk = btc_1h(row()['signal_open_ms'], change_1h=2.0)          # UP震荡：SHORT被震荡挡住，但标志位打开
         (notes, rep), st = self.run_prepare([row(symbol='BTC', rid='b2', side='LONG', strategy=LONG, stop=97.0, take=106.0),
                                              row(symbol='DOGE', rid='d2', side='LONG', strategy=LONG, stop=97.0, take=106.0)],
                                             market=mk, settings=s, regime='UPTREND')
@@ -339,21 +339,21 @@ class RankingTests(unittest.TestCase):
         rows = ps.rank_models(w, {'paper': {'x': {'strategy': 'C_PAPER', 'ts': NOW - 5 * DAY}}}, NOW, dict(S))
         self.assertEqual(rows[0]['model'], 'A_LIVE')
         by = {r['model']: r for r in rows}
-        self.assertIn('поднять', by['A_LIVE']['recommendation'])
-        self.assertIn('отключ', by['B_LIVE']['recommendation'])
-        self.assertIn('повышение', by['C_PAPER']['recommendation'])
-        self.assertIn('паузе', by['E_LIVE']['recommendation'])
+        self.assertIn('上调', by['A_LIVE']['recommendation'])
+        self.assertIn('建议停用', by['B_LIVE']['recommendation'])
+        self.assertIn('可晋升', by['C_PAPER']['recommendation'])
+        self.assertIn('暂停', by['E_LIVE']['recommendation'])
         self.assertFalse(by['D_PAPER']['ranked'])
         self.assertEqual(by['C_PAPER']['age_days'], 5.0)
         txt = '\n'.join(ps.ranking_lines(rows))
-        self.assertIn('только рекомендации', txt)
+        self.assertIn('仅建议', txt)
         self.assertEqual(rows[-1]['ranked'] or rows[-2]['ranked'] or True, True)
 
     def test_ranking_in_weekly_text(self):
         rows = ps.rank_models({'models': {'M': {'n': 12, 'pf': 1.1, 'total_r': 1.0, 'wr_pct': 50, 'paper': False,
-                                                 'paused': False, 'risk_pct': 1, 'status': 'активна'}}}, {}, NOW, dict(S))
+                                                 'paused': False, 'risk_pct': 1, 'status': '活跃的'}}}, {}, NOW, dict(S))
         txt = ps.weekly_summary_text({'models': {}}, {'ranking': rows})
-        self.assertIn('Рейтинг моделей', txt)
+        self.assertIn('模型评级', txt)
 
 
 if __name__ == '__main__':

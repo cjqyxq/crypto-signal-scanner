@@ -1,4 +1,4 @@
-"""PUMP_FADE_SHORT_15M_1H — paper-only «Отскок после пампа на слабом фоне»."""
+"""PUMP_FADE_SHORT_15M_1H — 仅纸质“反弹后 拉升 在薄弱的背景下。”"""
 import sys
 import unittest
 from pathlib import Path
@@ -15,8 +15,8 @@ def bar(i, o, h, l, c, v=100.0, step=M15):
 
 
 def pump_series(gain=0.20, weak=True, vol_pump=400.0, vol_recent=100.0, wick=True, bearish=True, trig_high_above_top=True):
-    """40 плоских 15m-баров, памп от 100 до 100*(1+gain) за ~3 часа (12 баров) с большим объёмом, несколько баров отката,
-    затем последняя свеча — триггер слабости у вершины."""
+    """40 根 15m 扁钢， 拉升 从 100 到 100*(1+增益) 在约 3 小时内（12 个柱），高成交量，多个回滚柱，
+    然后最后一个 K线 ——顶部疲软的触发因素。"""
     out = [bar(i, 100, 100.3, 99.7, 100, 100) for i in range(20)]
     top = 100 * (1 + gain)
     n_p = 12
@@ -24,7 +24,7 @@ def pump_series(gain=0.20, weak=True, vol_pump=400.0, vol_recent=100.0, wick=Tru
         o = 100 + (top - 100) * k / n_p
         c = 100 + (top - 100) * (k + 1) / n_p
         out.append(bar(20 + k, o, c * 1.002, o * 0.999, c, vol_pump))
-    # 4 бара лёгкого отката ниже вершины
+    # 顶部下方的 4 根轻松回调线
     for k in range(4):
         p = top * (0.985 - 0.003 * k)
         out.append(bar(32 + k, p * 1.002, p * 1.004, p * 0.997, p, vol_recent))
@@ -38,7 +38,7 @@ def pump_series(gain=0.20, weak=True, vol_pump=400.0, vol_recent=100.0, wick=Tru
         if not wick and not trig_high_above_top:
             pass
         out.append(bar(i, o, h, l, c, vol_recent))
-    else:                                                     # бычья свеча — не триггер
+    else:                                                     # 看涨 K线 - 不是触发器
         out.append(bar(i, top * 0.97, top * 0.99, top * 0.965, top * 0.985, vol_recent))
     return out
 
@@ -48,14 +48,14 @@ class PumpDetectionTests(unittest.TestCase):
         p = pf.find_pump(pump_series(gain=0.20), pf.DEFAULT)
         self.assertIsNotNone(p)
         self.assertGreaterEqual(p['gain_pct'], 19)
-        p = pf.find_pump(pump_series(gain=0.35), pf.DEFAULT)          # 35% тоже считается
+        p = pf.find_pump(pump_series(gain=0.35), pf.DEFAULT)          # 35%也算
         self.assertGreaterEqual(p['gain_pct'], 34)
 
     def test_small_move_not_pump(self):
         self.assertIsNone(pf.find_pump(pump_series(gain=0.08), pf.DEFAULT))
 
     def test_window_2_to_8_hours(self):
-        # резкий скачок за 1 бар (меньше 2 часов) — не памп по правилу 2–8ч
+        # 1 巴内的急剧跳跃（不到 2 小时）- 不是 拉升 根据2-8小时规则
         out = [bar(i, 100, 100.3, 99.7, 100) for i in range(30)]
         out.append(bar(30, 100, 125, 100, 124, 500))
         self.assertIsNone(pf.find_pump(out, pf.DEFAULT))
@@ -67,8 +67,8 @@ class TriggerTests(unittest.TestCase):
         z, st = pf.candidate('XYZ', s, NOW := T0, pf.DEFAULT)
         self.assertEqual(st, 'CANDIDATE')
         self.assertEqual((z['strategy'], z['side'], z['source']), ('PUMP_FADE_SHORT_15M_1H', 'SHORT', 'BingX'))
-        self.assertGreaterEqual(z['stop_pct_actual'], 2.0)                       # правило мин. стопа 2%
-        self.assertGreaterEqual(z['stop'], z['pump_high'] * 1.003 - 1e-9)       # выше максимума пампа + буфер
+        self.assertGreaterEqual(z['stop_pct_actual'], 2.0)                       # 规则最小值 止损 2%
+        self.assertGreaterEqual(z['stop'], z['pump_high'] * 1.003 - 1e-9)       # 高于最大值 拉升 + 缓冲区
         risk = z['stop'] - z['reference_close']
         self.assertAlmostEqual((z['reference_close'] - z['take']) / risk, 2.0, places=6)
         self.assertEqual(z['signal_open_ms'], s[-1]['t'])
@@ -77,46 +77,46 @@ class TriggerTests(unittest.TestCase):
         z, st = pf.candidate('XYZ', pump_series(weak=False), T0, pf.DEFAULT)
         self.assertIsNone(z)
         self.assertEqual(st, 'NO_WEAKNESS')
-        # объём не падает и свеча не медвежья: остаётся 1 признак из 3 (отбой) — триггера нет
+        # 音量不下降并且K线不看跌：3 个中的 1 个仍然存在（释放）- 没有触发
         z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0, bearish=False), T0, pf.DEFAULT)
         self.assertIsNone(z)
         self.assertEqual(st, 'NO_WEAKNESS')
 
     def test_two_of_three_signs_trigger(self):
-        # отбой + медвежья свеча, объём НЕ падает -> 2 из 3 -> кандидат
+        # 反弹+看跌 K线，交易量没有下降 -> 3 中的 2 -> 候选
         z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0), T0, pf.DEFAULT)
         self.assertEqual(st, 'CANDIDATE')
         self.assertEqual(sorted(z['trigger_signs']), ['bearish', 'rejection'])
-        # объём падает + медвежья свеча, без отбора от уровня (максимум свечи далеко ниже) -> 2 из 3
+        # 成交量下降+看跌 K线，无需从级别中进行选择（最大 K线 远低于) -> 3 中的 2
         s = pump_series()
         top = 100 * 1.2
-        s[-1] = bar(36, top * 0.96, top * 0.962, top * 0.945, top * 0.947, 100.0)     # ниже сопротивления, медвежья
+        s[-1] = bar(36, top * 0.96, top * 0.962, top * 0.945, top * 0.947, 100.0)     # 低于阻力位，看跌
         z, st = pf.candidate('XYZ', s, T0, pf.DEFAULT)
         self.assertEqual(st, 'CANDIDATE')
         self.assertEqual(sorted(z['trigger_signs']), ['bearish', 'volume'])
-        # отбой + падение объёма, свеча не медвежья -> 2 из 3
+        # 反弹+成交量下跌， K线 不看跌 -> 3 分中的 2 分
         z, st = pf.candidate('XYZ', pump_series(bearish=False), T0, pf.DEFAULT)
         self.assertEqual(st, 'CANDIDATE')
         self.assertEqual(sorted(z['trigger_signs']), ['rejection', 'volume'])
 
     def test_min_signs_configurable_all_three(self):
         cfg = dict(pf.DEFAULT, min_signs=3)
-        z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0), T0, cfg)         # только 2 признака
+        z, st = pf.candidate('XYZ', pump_series(vol_recent=400.0), T0, cfg)         # 只有2个迹象
         self.assertIsNone(z)
-        z, st = pf.candidate('XYZ', pump_series(), T0, cfg)                         # все 3
+        z, st = pf.candidate('XYZ', pump_series(), T0, cfg)                         # 所有 3 个
         self.assertEqual(st, 'CANDIDATE')
         self.assertEqual(z['trigger_signs'], ['rejection', 'volume', 'bearish'])
 
     def test_volume_ratio_default_75_and_configurable(self):
         self.assertEqual(pf.DEFAULT['vol_decline_ratio'], 0.75)
         self.assertEqual(pf.DEFAULT['min_signs'], 2)
-        # без отбора и без медвежьей — только объём; при отношении 0.7 это 1 признак
+        # 没有选择，也没有看跌——只有成交量；比率为 0.7 时，这是 1 个符号
         s = pump_series(vol_recent=250.0)
         top = 100 * 1.2
-        s[-1] = bar(36, top * 0.95, top * 0.955, top * 0.94, top * 0.952, 250.0)       # без отбора, не медвежья-в-нижней-половине
-        s[-1]['c'] = top * 0.953                                                     # бычья
+        s[-1] = bar(36, top * 0.95, top * 0.955, top * 0.94, top * 0.952, 250.0)       # 没有选择，不是下半区看跌
+        s[-1]['c'] = top * 0.953                                                     # 看涨
         self.assertIsNone(pf.candidate('XYZ', s, T0, pf.DEFAULT)[0])
-        # отбой + объём 0.7 (<0.75) без медвежьей -> 2 признака; объём 0.8 (>0.75) -> 1 признак
+        # 反弹 + 成交量 0.7 (<0.75)，无看跌 -> 2 个迹象；体积 0.8 (>0.75) -> 1 符号
         self.assertEqual(pf.candidate('XYZ', pump_series(vol_recent=250.0, bearish=False), T0, pf.DEFAULT)[1], 'CANDIDATE')
         self.assertIsNone(pf.candidate('XYZ', pump_series(vol_recent=320.0, bearish=False), T0, pf.DEFAULT)[0])
         self.assertIsNone(pf.candidate('XYZ', pump_series(vol_recent=250.0, bearish=False), T0,
@@ -151,7 +151,7 @@ class TriggerTests(unittest.TestCase):
         z['registered_at_ms'] = z['signal_open_ms'] + pf.M15 + 60_000 if z['frame'] == '15m' else z['signal_open_ms'] + pf.H1 + 60_000
         j = {'trades': []}
         self.assertTrue(pj.register(j, z))
-        self.assertNotIn('PUMP_FADE_SHORT_15M_1H', ps.DEFAULTS['paper_only_models'])   # 12.12.2026: переведена в live (низкий приоритет)
+        self.assertNotIn('PUMP_FADE_SHORT_15M_1H', ps.DEFAULTS['paper_only_models'])   # 2026 年 12 月 12 日：转入直播（低 优先)
         self.assertIn('PUMP_FADE_SHORT_15M_1H', ps.DEFAULTS['active_models'])
 
 
@@ -160,7 +160,7 @@ class UniverseTests(unittest.TestCase):
         doc = {'code': 0, 'data': [
             {'symbol': 'AAA-USDT', 'highPrice': '120', 'lowPrice': '100', 'quoteVolume': '1000000'},
             {'symbol': 'BBB-USDT', 'highPrice': '105', 'lowPrice': '100', 'quoteVolume': '1000000'},
-            {'symbol': 'CCC-USDT', 'highPrice': '130', 'lowPrice': '100', 'quoteVolume': '1000'},         # мало оборота
+            {'symbol': 'CCC-USDT', 'highPrice': '130', 'lowPrice': '100', 'quoteVolume': '1000'},         # 营业额很少
             {'symbol': 'NCCOGOLD2USD-USDT', 'highPrice': '130', 'lowPrice': '100', 'quoteVolume': '1000000'},
             {'symbol': 'USDC-USDT', 'highPrice': '130', 'lowPrice': '100', 'quoteVolume': '1000000'}]}
         self.assertEqual(pf.universe_prefilter(doc, pf.DEFAULT), ['AAA'])
@@ -188,7 +188,7 @@ class ScanIntegrationTests(unittest.TestCase):
         out, info = pf.scan({}, now, pf.DEFAULT, fetch, lambda s: None)
         self.assertEqual(info['prefiltered'], 1)
         self.assertEqual(len(out), 1)
-        self.assertTrue(out[0]['new_listing'])                          # 10 дневных свечей < 60
+        self.assertTrue(out[0]['new_listing'])                          # 10天 K线 < 60
         self.assertTrue(out[0]['launchpad_high_vol'])
 
     def test_scan_never_raises(self):
@@ -225,7 +225,7 @@ class AnnotationTests(unittest.TestCase):
         for k in ('pump_gain_pct', 'launchpad_high_vol', 'new_listing', 'atr_pct_1h', 'stop_pct_actual', 'trigger_tf',
                   'pump_target_1r'):
             self.assertIn(k, v, k)
-        self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_SIGNAL:')], [])       # никогда не live
+        self.assertEqual([n for n in notes if n[0].startswith('PUBLIC_SIGNAL:')], [])       # 从来没有住过
 
 
 class PromotionAndRankingTests(unittest.TestCase):
@@ -239,7 +239,7 @@ class PromotionAndRankingTests(unittest.TestCase):
         paper = {f'x{i}': {'strategy': 'PUMP_FADE_SHORT_15M_1H', 'ts': NOW - 20 * DAY + i * 1000, 'status': 'closed', 'r': 1.0 if i % 3 else -0.5}
                  for i in range(30)}
         c = ps.promotion_candidates({'paper': paper}, NOW, dict(ps.DEFAULTS))
-        self.assertEqual([r['model'] for r in c['ready']], [])            # уже live — кандидатом на повышение больше не считается
+        self.assertEqual([r['model'] for r in c['ready']], [])            # 已经上线 - 不再被视为晋升候选人
 
 
 if __name__ == '__main__':

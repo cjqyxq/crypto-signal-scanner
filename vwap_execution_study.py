@@ -114,13 +114,13 @@ def update(root,lab,market,books,scan_started,now):
         report['paired_against_control'][arm]=dict(closed_pairs=len(pairs),
             control_net_r=round(sum(a['net_r'] for a,b in pairs),6),
             variant_net_r=round(sum(b['net_r'] for a,b in pairs),6))
-    lines=['VWAP — ВХОД, СТАКАН И ВРЕМЯ ВЫХОДА',f"Исходных сигналов: {report['source_signals']}",
-           'Контроль и альтернативы используют один набор новых исходных сигналов.']
+    lines=['VWAP — 入场、玻璃和时间出场',f"原创 信号: {report['source_signals']}",
+           '控件和替代方案使用一组新的初始控件 信号.']
     for arm,s in report['arms'].items():
-        lines.append(f"{arm}: закрыто {s['closed']}, R {s['net_r']}, открыто {s['open']}, ожидают {s['pending']}")
-    lines+=['','Стакан оценивается на условный объём 100 USDT.',
-            'Выход через 1/2/4 часа считается от модельного входа. Стоп и тейк действуют раньше тайм-аута.',
-            'Комиссия и модельное проскальзывание учтены. Funding не учтён.']
+        lines.append(f"{arm}: 关闭 {s['closed']}, R {s['net_r']}, 打开 {s['open']}, 期望 {s['pending']}")
+    lines+=['','该玻璃的面值为 100 USDT。',
+            '出场 1/2/4小时后根据模型计算 入场. 止损 和止盈 超时前生效。',
+            '考虑了佣金和模型滑点。不考虑资金。']
     for dest,data in ((path,doc),(root/'vwap_execution_study_latest.json',report)):
         tmp=dest.with_suffix('.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');tmp.replace(dest)
     dest=root/'VWAP_EXECUTION_REPORT.txt';tmp=dest.with_suffix('.tmp')

@@ -1,5 +1,5 @@
-"""Публичные производные данные BingX (без ключей): funding, тикеры 24h, ряд снимков Open Interest.
-Хранится только рыночная информация (OI/funding публичны); данных счёта здесь нет."""
+"""BingX public derivatives (without keys): funding, 24h tickers, Open Interest snapshot series.
+仅存储市场信息（OI/资金是公开的）；这里没有账户信息。"""
 import re
 import time
 from math import isfinite
@@ -10,7 +10,7 @@ PREMIUM_URL = BASE + 'premiumIndex'
 OI_URL = BASE + 'openInterest'
 HOUR = 3_600_000
 STABLES = frozenset({'USDC', 'USDT', 'TUSD', 'FDUSD', 'DAI', 'USDE', 'BUSD', 'USDD', 'PYUSD', 'EURI'})
-NON_CRYPTO_RE = re.compile(r'^(NC[A-Z0-9]*USD|NCS|NCFX|NCCO)')       # TradFi-контракты BingX (золото, акции...)
+NON_CRYPTO_RE = re.compile(r'^(NC[A-Z0-9]*USD|NCS|NCFX|NCCO)')       # TradFi 与 BingX 签订合约（黄金、股票...）
 
 
 def _ok(doc):
@@ -18,7 +18,7 @@ def _ok(doc):
 
 
 def parse_tickers(doc):
-    """{'BTC': {'last': float, 'qv': 24h quote volume USDT}} только для крипто-USDT пар."""
+    """{'BTC': {'last': float, 'qv': 24h quote volume USDT}仅适用于加密货币-USDT 对。"""
     if not _ok(doc):
         raise ValueError('ticker: bad response')
     out = {}
@@ -39,7 +39,7 @@ def parse_tickers(doc):
 
 
 def parse_funding(doc):
-    """{'BTC': {'pct8h': ставка в % за 8ч (нормализована по fundingIntervalHours), 'interval': часы}}."""
+    """{'BTC': {'pct8h': 每8小时资金费率百分比 (按 fundingIntervalHours 归一化), 'interval': 小时数}}."""
     if not _ok(doc):
         raise ValueError('premiumIndex: bad response')
     data = doc.get('data')
@@ -60,8 +60,8 @@ def parse_funding(doc):
 
 
 def funding_pass(side, pct8h, cfg):
-    """'PASS' / 'FAIL' / 'NA'. LONG не проходит при funding > long_max_pct8h (и/или годовых > long_max_annualized_pct);
-    SHORT — при funding < short_min_pct8h."""
+    """“通过”/“失败”/“不适用”。当融资 > long_max_pct8h （和/或年度 > long_max_annualized_pct）时，LONG 失败；
+    简短 - 资金<short_min_pct8h。"""
     if pct8h is None or not cfg.get('enabled', True):
         return 'NA'
     if side.upper() == 'LONG':
@@ -75,7 +75,7 @@ def funding_pass(side, pct8h, cfg):
 
 
 class Feed:
-    """Ленивая загрузка тикеров и funding за запуск (по одному запросу на все символы)."""
+    """每次启动时延迟加载代码和资金（对所有符号的一个请求）。"""
 
     def __init__(self, fetch):
         self.fetch = fetch
@@ -101,10 +101,10 @@ class Feed:
         return self._f
 
 
-# ---------- ряд OI (state.oi_series) ----------
+# ---------- OI系列(state.oi_series) ----------
 
 def sample_oi(state, symbols, now_ms, fetch, sleep=time.sleep, pace_s=1.0, keep_hours=40):
-    """Снимок OI по символам в state['oi_series'][sym] = [[t_ms, OI в базовой монете], ...]; возвращает число успехов."""
+    """状态 ['oi_series'][sym] = [[t_ms, 基础币中的 OI], ...] 中符号的 OI 快照；返回成功次数。"""
     store = state.setdefault('oi_series', {})
     ok, errors = 0, []
     for i, sym in enumerate(symbols):
@@ -131,6 +131,6 @@ def sample_oi(state, symbols, now_ms, fetch, sleep=time.sleep, pace_s=1.0, keep_
 
 
 def oi_at(rows, t_ms, tol_ms):
-    """Ближайший к t_ms снимок в пределах tol_ms (иначе None)."""
+    """tol_ms 内最接近 t_ms 的快照（否则为 None）。"""
     best = min(rows or [], key=lambda r: abs(r[0] - t_ms), default=None)
     return best[1] if best and abs(best[0] - t_ms) <= tol_ms else None

@@ -1,14 +1,14 @@
-"""CVD (cumulative volume delta) — ПРОКСИ ордерфлоу, только paper. Это не настоящий footprint.
+"""CVD（累积交易量增量）- PROXY 订单流程，仅限纸质。这不是真正的足迹。
 
-Источник (публичный, без ключей): klines Binance с полем taker-buy volume (индекс 9):
-delta свечи = 2 * takerBuyBase - volume (покупки по рынку минус продажи по рынку, в монетах).
-Порядок хостов: Binance USDT-M futures (fapi.binance.com), затем публичное зеркало спота
-(data-api.binance.vision) — на случай, если фьючерсный хост закрыт для IP раннера (HTTP 451).
-BingX public trades (/quote/trades) отдают только последние ~1000 сделок (минуты для крупных монет),
-поэтому окна 4–24 часа по ним не построить — не используются.
+来源（公开，无密钥）：klines Binance 与接受者购买量字段（索引 9）：
+delta K线 = 2 * takerBuyBase - 交易量（市场购买量减去市场销售量，以币为单位）。
+托管订单：币安USDT-M期货（fapi.binance.com），然后公开现货镜像
+(data-api.binance.vision) - 如果 futures 主机对 IP 运行器关闭 (HTTP 451)。
+BingX 公开交易 (/quote/trades) 仅显示最后约 1000 笔交易（大币为分钟），
+因此，4-24小时窗口不能建立在它们之上——它们没有被使用。
 
-Ограничения: это объёмы Binance, а не BingX; нет цен/уровней внутри свечи (не footprint, не дельта по ценам);
-монет, которых нет на Binance (многие мелкие альты), нет — для них CVD недоступен и сигнал просто без пометки.
+限制：这些是 Binance 卷，而不是 BingX；里面没有价格/水平 K线 （不是足迹，不是价格增量）；
+没有币安上没有的币（许多小山寨币） - CVD 不适用于它们，并且 信号 只是没有标记。
 """
 import json
 import time
@@ -23,10 +23,10 @@ FRAME_MS = {'15m': 900_000, '30m': 1_800_000, '1h': 3_600_000, '4h': 14_400_000}
 NAME = 'CVD_DIVERGENCE_REV_1H'
 RR = 2.0
 MIN_STOP_FRAC, MAX_STOP_FRAC = 0.02, 0.20
-PIVOT_K = 2          # свеча — свинг, если её экстремум строго выше/ниже k соседей с каждой стороны
-PIVOT_LOOKBACK = 36  # свинги ищем в последних 36 барах
-MAX_PIVOT_AGE = 12   # новый свинг не старше 12 баров
-MIN_CVD_GAP = 0.3    # расхождение CVD между свингами >= 0.3 среднего объёма бара
+PIVOT_K = 2          # K线 — 如果其极值严格高于/低于每侧 k 个邻居，则摆动
+PIVOT_LOOKBACK = 36  # 我们正在寻找最后 36 个柱的波动
+MAX_PIVOT_AGE = 12   # 新秋千不超过 12 小节
+MIN_CVD_GAP = 0.3    # 波动之间的 CVD 差异 >= 0.3 平均柱交易量
 STOP_ATR = 0.15
 
 
@@ -51,7 +51,7 @@ def http_klines(host, symbol, frame, limit, timeout):
 
 
 class Provider:
-    """Кэш taker-данных на один запуск, лимит запросов и «автомат»: после 3 неудач подряд без успехов CVD отключается."""
+    """一次启动的 Taker 数据缓存、请求限制和“自动”：连续 3 次失败后未成功，CVD 被禁用。"""
 
     def __init__(self, cfg, fetch=None, clock=time.monotonic):
         self.cfg = cfg
@@ -65,10 +65,10 @@ class Provider:
         self.consec_fail = 0
         self.disabled = not cfg.get('enabled', True)
         self.flow = cvd_trades.FlowFeed(cfg)
-        self.dead_hosts = set()                       # хосты, закрытые по IP (451/403) — в этом запуске не повторяем
+        self.dead_hosts = set()                       # 主机被 IP (451/403) 关闭 - 我们不会重复此启动
 
     def get(self, symbol, frame):
-        """Список {'t','c','v','tb'} закрытых и открытых свечей либо None (данных нет — молча пропускаем)."""
+        """列表 {'t','c','v','tb'} closed and open K线 or None (no data - silently skip)."""
         key = (symbol, frame)
         if key in self.cache:
             return self.cache[key]
@@ -87,7 +87,7 @@ class Provider:
                     self.source = self.source or ('binance_futures' if 'fapi' in host else 'binance_spot_mirror')
                     break
                 rows = None
-            except Exception as e:  # сеть/451/400 (нет такого символа) — пробуем следующий хост
+            except Exception as e:  # network/451/400（没有这样的符号）-尝试下一个主机
                 if getattr(e, 'code', None) in (451, 403):
                     self.dead_hosts.add(host)
                 if len(self.errors) < 8:
@@ -108,7 +108,7 @@ class Provider:
 
 
 def metrics(rows, anchor_t, frame, window_hours, cfg):
-    """cvd_slope = Δ CVD за окно / объём окна (−1..1); price_chg_pct; divergence BEARISH/BULLISH/NONE."""
+    """cvd_slope = 每个窗口的 Δ CVD / 窗口体积 (−1..1)； price_chg_pct; divergence BEARISH/BULLISH/NONE."""
     step = FRAME_MS[frame]
     w = max(2, int(window_hours * 3_600_000 / step))
     idx = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]['t'] == anchor_t), None)
@@ -128,7 +128,7 @@ def metrics(rows, anchor_t, frame, window_hours, cfg):
 
 
 def agreement(side, slope):
-    """'AGREE' — CVD в сторону сделки, 'DISAGREE' — против, 'NA' — нет данных."""
+    """“同意”- CVD 支持交易，“不同意”- 反对，“NA”- 无数据。"""
     if slope is None:
         return 'NA'
     side = side.upper()
@@ -136,7 +136,7 @@ def agreement(side, slope):
 
 
 def window_delta(rows, anchor_t, hours, frame='1h'):
-    """Сумма дельт (2*takerBuy - vol) за `hours` часов до свечи anchor_t включительно; (delta, volume) либо None."""
+    """小时前“小时”的增量总和（2*takerBuy - vol） K线 包括anchor_t； (delta, volume) or None."""
     step = FRAME_MS[frame]
     w = int(hours * 3_600_000 / step)
     idx = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]['t'] == anchor_t), None)
@@ -159,7 +159,7 @@ def agree_dir(side, d):
 
 
 def annotate_scales(provider, row, cfg):
-    """Часовые CVD: 4ч и 24ч (klines taker-buy 1h) + краткосрочный поток 30–60 мин (реальные aggTrades). Только пометки."""
+    """每小时 CVD：4 小时和 24 小时（k线接受者买入 1 小时）+ 短期流量 30-60 分钟（真实 aggTrades）。只是笔记。"""
     out = {}
     rows = provider.get(row['symbol'], '1h')
     if rows:
@@ -171,7 +171,7 @@ def annotate_scales(provider, row, cfg):
         if 'cvd4h_dir' in out:
             out['cvd4h_agree'] = agree_dir(row['side'], out['cvd4h_dir'])
     if cfg.get('short_flow', True) and provider is not None and getattr(provider, 'flow', None) is not None:
-        # краткосрочный поток имеет смысл только для «свежего» сигнала (последние ~2 часа)
+        # short-term flow only makes sense for "fresh" 信号 (last ~2 hours)
         if abs(time.time() * 1000 - row['signal_open_ms']) <= 3 * 3_600_000:
             res = provider.flow.window(row['symbol'], int(time.time() * 1000), int(cfg.get('short_minutes', 60)))
             d = cvd_trades.flag(res)
@@ -181,7 +181,7 @@ def annotate_scales(provider, row, cfg):
 
 
 def annotate(provider, row, cfg):
-    """Пометка сигнала для журнала/статистики; {} если данных нет. НИКОГДА не блокирует сигнал."""
+    """马克 信号 用于期刊/统计； {} if there is no data. NEVER blocks 信号."""
     if provider is None:
         return {}
     frame = row.get('frame') if row.get('frame') in ('15m', '1h') else '1h'
@@ -197,7 +197,7 @@ def annotate(provider, row, cfg):
     return out
 
 
-# ---------- paper-модель CVD_DIVERGENCE_REV_1H (обе стороны) ----------
+# ----------纸模型CVD_DIVERGENCE_REV_1H（双面）----------
 
 def _atr(bars, n=14):
     val = None
@@ -220,7 +220,7 @@ def _pivots(bars, kind):
 
 
 def divergence_signal(symbol, bars, cvd_rows):
-    """Последний закрытый 1h-бар = сигнальный. Возвращает (кандидат|None, статус)."""
+    """Last closed 1h bar = 信号。 Returns (candidate|None, status)."""
     if len(bars) < 60 or not cvd_rows:
         return None, 'DATA_MISSING'
     by_t = {r['t']: r for r in cvd_rows}
@@ -247,14 +247,14 @@ def divergence_signal(symbol, bars, cvd_rows):
         c1, c2 = cum[bars[p1]['t']], cum[bars[p2]['t']]
         if side == 'LONG':
             new_extreme = bars[p2]['l'] < bars[p1]['l'] * 0.999
-            cvd_diverge = c2 - c1 >= MIN_CVD_GAP * avg_v           # цена ниже, CVD выше
+            cvd_diverge = c2 - c1 >= MIN_CVD_GAP * avg_v           # price lower, CVD higher
             level = max(x['h'] for x in bars[p2 + 1:n - 1]) if p2 + 1 < n - 1 else None
             confirm = level is not None and b['c'] > level and prev['c'] <= level and b['c'] > b['o']
             stop = bars[p2]['l'] - STOP_ATR * atr
             ok_stop = 0 < stop < b['c']
         else:
             new_extreme = bars[p2]['h'] > bars[p1]['h'] * 1.001
-            cvd_diverge = c1 - c2 >= MIN_CVD_GAP * avg_v           # цена выше, CVD ниже
+            cvd_diverge = c1 - c2 >= MIN_CVD_GAP * avg_v           # price is higher, CVD is lower
             level = min(x['l'] for x in bars[p2 + 1:n - 1]) if p2 + 1 < n - 1 else None
             confirm = level is not None and b['c'] < level and prev['c'] >= level and b['c'] < b['o']
             stop = bars[p2]['h'] + STOP_ATR * atr
@@ -273,7 +273,7 @@ def divergence_signal(symbol, bars, cvd_rows):
 
 
 def latest(symbol, market, provider):
-    """(кандидаты, статусы) — интерфейс как у остальных пробников. Нет данных CVD -> пропуск без ошибки."""
+    """(candidates, statuses) - the interface is the same as other probes.无 CVD 数据 -> 无错误地通过。"""
     status = {NAME: 'NATIVE_DATA_MISSING'}
     bars = market.get((symbol, '1h'))
     if not bars or provider is None:

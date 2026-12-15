@@ -7,7 +7,7 @@ import research_papers as rp
 import public_signals as ps
 
 H1 = rp.H1
-# 2026-12-14 00:00 UTC (кратно 24 ч): бар i с индексом ≡ 23 (mod 24) от T0 — это 23:00 UTC
+# 2026-12-14 00:00 UTC（24 小时的倍数）：来自 T0 的索引 ≡ 23 (mod 24) 的栏 i 是 23:00 UTC
 T0 = 1_797_206_400_000 - 800 * H1 + H1
 assert (T0 // H1) % 24 == 0 or True
 
@@ -22,7 +22,7 @@ def bars_from(closes, t0=T0, hl=0.001, vol=1000.0):
 
 
 def aligned_t0(n, last_hour=23):
-    """t0 так, чтобы последний из n баров был баром с UTC-часом last_hour."""
+    """t0，以便 n 个柱中的最后一个柱是具有 UTC 小时 last_hour 的柱。"""
     end = (1_797_206_400_000 // (24 * H1)) * 24 * H1 + last_hour * H1
     return end - (n - 1) * H1
 
@@ -32,7 +32,7 @@ def flat_alt(n, amp=0.008, base=100.0):
 
 
 def range_series(last_move=0.0, n=800):
-    """Спокойные 700 баров, затем 99 баров боковой качки ±2% (ER72 мал), последний бар — выброс last_move от 100."""
+    """平静的 700 根柱线，然后是 99 根横盘运动 ±2%（ER72 小），最后一根柱线是从 100 开始的 Last_move 的激增。"""
     out = flat_alt(700, amp=0.002) + flat_alt(n - 701, amp=0.02) + [100.0]
     out[-1] = 100 * (1 + last_move)
     return out
@@ -83,7 +83,7 @@ class Indicators(unittest.TestCase):
         g = rp.Grid(bars_from(flat_alt(800)))
         i = g.n - 1
         s1 = rp.sig1(g, i)
-        self.assertTrue(0.012 < s1 < 0.02)                   # ±0.8% альтернирование → |ret|≈1.6%
+        self.assertTrue(0.012 < s1 < 0.02)                   # ±0.8% 交替 → |ret|≈1.6%
         self.assertAlmostEqual(rp.sigma_d(g, i), s1 * math.sqrt(24), places=12)
         self.assertLess(rp.er_n(g, i, 72), 0.05)
         vw = rp.vwap_n(g, i, 12)
@@ -91,7 +91,7 @@ class Indicators(unittest.TestCase):
 
     def test_sigma_needs_min_periods(self):
         g = rp.Grid(bars_from(flat_alt(300)))
-        self.assertIsNone(rp.sig1(g, g.n - 1))               # < 360 доходностей
+        self.assertIsNone(rp.sig1(g, g.n - 1))               # <360 产量
 
     def test_rsi2_matches_ewm_alpha_half(self):
         closes = [10, 11, 12, 11, 9, 8.5]
@@ -127,7 +127,7 @@ class VwapModel(unittest.TestCase):
         self.assertEqual(sig['side'], 'LONG')
         self.assertLess(sig['ind']['dev_sigma'], -1.0)
         self.assertAlmostEqual(sig['sl_frac'], 1.5 * sig['tp_frac'], places=12)
-        self.assertGreater(sig['tp_px'], g.c[-1])           # TP = VWAP на входе, выше цены
+        self.assertGreater(sig['tp_px'], g.c[-1])           # TP = VWAP 开启入场, 高于价格
         self.assertEqual(sig['max_bars'], 48)
         g = self.build(0.15)
         sig, why = rp.signal_vwap(g, g.n - 1, cfg)
@@ -136,7 +136,7 @@ class VwapModel(unittest.TestCase):
         self.assertEqual(rp.signal_vwap(g, g.n - 1, cfg)[1], 'INSIDE_BAND')
 
     def test_trend_blocks_entry(self):
-        closes = [100 * (1.004 ** k) for k in range(800)]     # монотонный рост → ER≈1
+        closes = [100 * (1.004 ** k) for k in range(800)]     # 单调增长→ER≈1
         g = rp.Grid(bars_from(closes))
         self.assertEqual(rp.signal_vwap(g, g.n - 1, rp.DEFAULT['vwap_range_mr_sens'])[1], 'NOT_RANGE')
 
@@ -150,7 +150,7 @@ class DipModel(unittest.TestCase):
     def series(self, trend, drop):
         n = 800
         closes = [100 * (1 + trend) ** k for k in range(n)]
-        for k in range(n - 48, n):                          # два последних дня — падение
+        for k in range(n - 48, n):                          # 过去两天是秋天
             closes[k] = closes[n - 49] * (1 - drop * (k - (n - 49)) / 48)
         return rp.Grid(bars_from(closes, t0=aligned_t0(n, 23)))
 
@@ -188,14 +188,14 @@ class DipModel(unittest.TestCase):
     def test_daily_chain_needs_complete_days(self):
         g = rp.Grid(bars_from([100 * 1.0004 ** k for k in range(800)], t0=aligned_t0(800, 23)))
         chain = rp.daily_closes(g, g.n - 1)
-        self.assertEqual(len(chain), 33)                     # 800 ч = 33 полных суток + неполный первый день (8 баров) отброшен
+        self.assertEqual(len(chain), 33)                     # 800 小时 = 33 天 + 丢弃第一天的部分内容（8 个小节）
         self.assertAlmostEqual(chain[-1], g.c[-1])
 
 
 def c9_series(pull=True):
     n = 800
     closes = [100 * 1.0005 ** k for k in range(n)]
-    if pull:                                              # откат за 24 ч, но выше SMA720 и выше цены 720 ч назад
+    if pull:                                              # 24小时内回调，但高于SMA720且高于720小时前的价格
         for k in range(n - 24, n):
             closes[k] = closes[n - 25] * (1 - 0.03 * (k - (n - 25)) / 24)
     return rp.Grid(bars_from(closes))
@@ -278,7 +278,7 @@ class Exits(unittest.TestCase):
 
     def test_intrabar_take_and_close_only_differ(self):
         r, t = long_row()
-        b = self.bar(t, 1, 100, 103.5, 99.5, 101)          # high достиг TP, close — нет
+        b = self.bar(t, 1, 100, 103.5, 99.5, 101)          # 高点已达到目标价，收盘价尚未达到
         rp.step_bar(r, 'ib', b, self.cfg)
         rp.step_bar(r, 'co', b, self.cfg)
         self.assertEqual((r['ib']['status'], r['ib']['reason'], r['ib']['exit']), ('closed', 'take', 103.0))
@@ -288,7 +288,7 @@ class Exits(unittest.TestCase):
         r, t = long_row()
         rp.step_bar(r, 'ib', self.bar(t, 1, 100, 104, 97, 101), self.cfg)
         self.assertEqual((r['ib']['reason'], r['ib']['exit']), ('both_stop_first', 98.0))
-        self.assertLess(r['ib']['r_a'], -1.0)                 # −1R минус издержки
+        self.assertLess(r['ib']['r_a'], -1.0)                 # −1R 减去成本
 
     def test_gap_through_stop_fills_at_open(self):
         r, t = long_row()
@@ -336,7 +336,7 @@ class Exits(unittest.TestCase):
 
 
 class FakeEnv:
-    """BingX fetch: свечи по символам; Binance ext: либо данные, либо ошибка."""
+    """BingX fetch: K线 按字符； Binance ext：要么是数据，要么是错误。"""
 
     def __init__(self, bars, ext_mode='ok', ratio_fn=None):
         self.bars, self.ext_mode, self.ratio_fn = bars, ext_mode, ratio_fn
@@ -365,7 +365,7 @@ def make_market(closes_by_sym, n=800, last_hour=21):
     t0 = aligned_t0(n, last_hour)
     bars = {s: bars_from(c, t0=t0) for s, c in closes_by_sym.items()}
     md = {(s, '1h'): b[-500:] for s, b in bars.items()}
-    now_ms = bars[next(iter(bars))][-1]['t'] + H1 + 120_000      # через 2 мин после закрытия последнего бара
+    now_ms = bars[next(iter(bars))][-1]['t'] + H1 + 120_000      # 最后一家酒吧关闭后 2 分钟
     return bars, md, now_ms
 
 
@@ -392,7 +392,7 @@ class ScanEndToEnd(unittest.TestCase):
         env = FakeEnv(bars)
         info = rp.scan(self.root, md, ['BTC', 'ZZZ'], now, self.cfg(), env.fetch, env.ext, sleep=lambda s: None)
         self.assertEqual(info['status'], 'OK')
-        self.assertNotIn('candidates', info)                        # ничего не возвращается в probe_candidates
+        self.assertNotIn('candidates', info)                        # probe_candidates 中没有返回任何内容
         rows = [r for r in self.ledger()['trades'] if r['strategy'] == rp.N_VWAP]
         self.assertEqual([(r['symbol'], r['side'], r['in_core11']) for r in rows], [('BTC', 'LONG', True)])
         r = rows[0]
@@ -415,7 +415,7 @@ class ScanEndToEnd(unittest.TestCase):
         n1 = len(self.ledger()['trades'])
         rp.scan(self.root, md, ['BTC'], now + 900_000, cfg, env.fetch, env.ext, sleep=lambda s: None)
         self.assertEqual(len(self.ledger()['trades']), n1)
-        # следующий бар: цена вернулась к VWAP → take (внутрибарно) должен закрыть позицию
+        # 下一柱：价格返回 VWAP → 采取（柱内）应平仓
         row = [r for r in self.ledger()['trades'] if r['strategy'] == rp.N_VWAP][0]
         nxt = dict(bars['BTC'][-1])
         nxt.update(t=nxt['t'] + H1, o=85.0, h=row['take'] * 1.001, l=84.9, c=row['take'] * 0.999)
@@ -424,7 +424,7 @@ class ScanEndToEnd(unittest.TestCase):
         rp.scan(self.root, md, ['BTC'], now + H1, cfg, env.fetch, env.ext, sleep=lambda s: None)
         row = [r for r in self.ledger()['trades'] if r['strategy'] == rp.N_VWAP][0]
         self.assertEqual((row['ib']['status'], row['ib']['reason']), ('closed', 'take'))
-        self.assertEqual(row['co']['status'], 'open')                 # по закрытию тейк ещё не достигнут
+        self.assertEqual(row['co']['status'], 'open')                 # 关闭时 止盈 尚未实现
         self.assertEqual(row['status'], 'closed')
 
     def test_c9_skips_with_reason_when_binance_blocked(self):
@@ -435,14 +435,14 @@ class ScanEndToEnd(unittest.TestCase):
         self.assertEqual(info['lsr_blocked'], 'HTTP_451')
         self.assertEqual(info['skips'][rp.N_C9].get('LSR_HTTP_451'), 1)
         self.assertEqual([r for r in self.ledger()['trades'] if r['strategy'] == rp.N_C9], [])
-        self.assertEqual(len(env.ext_calls), 1)                      # после блокировки больше не стучимся
+        self.assertEqual(len(env.ext_calls), 1)                      # 封锁之后我们就不会再敲门了
 
     def test_c9_enters_when_lsr_available_and_caches_public_data(self):
         g = c9_series()
         bars, md, now = make_market({'BTC': [b for b in g.c]})
         t0 = bars['BTC'][0]['t']
         have = lsr_for(g, 0.55)
-        mapping = {int(k) - g.t0 + t0: v for k, v in have.items()}      # сдвиг по сетке make_market
+        mapping = {int(k) - g.t0 + t0: v for k, v in have.items()}      # 网格转移 make_market
         env = FakeEnv(bars, ratio_fn=lambda s: mapping)
         info = rp.scan(self.root, md, ['BTC'], now, self.cfg(), env.fetch, env.ext, sleep=lambda s: None)
         rows = [r for r in self.ledger()['trades'] if r['strategy'] == rp.N_C9]
@@ -451,7 +451,7 @@ class ScanEndToEnd(unittest.TestCase):
         self.assertEqual(rows[0]['max_bars'], 72)
         cache = json.loads(Path(self.root, rp.LSR_FILE).read_text())
         self.assertGreater(len(cache['v']['BTC']), 700)
-        self.assertEqual(set(cache), {'v'})                           # только публичные ряды, ничего другого
+        self.assertEqual(set(cache), {'v'})                           # 只有公开等级，没有其他
         self.assertTrue(all(url.startswith('https://fapi.binance.com/futures/data/') for url, _ in env.ext_calls))
 
     def test_unsupported_symbol_is_remembered_and_skipped(self):

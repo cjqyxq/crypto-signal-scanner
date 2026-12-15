@@ -117,5 +117,5 @@ class CrashDigestTests(unittest.TestCase):
     def test_not_a_trade_signal(self):
         data=parse_tickers({'code':0,'data':[ticker()]},NOW)
         text,_=prepare({'BTC':[('1h',event())]}, {}, NOW,data)
-        self.assertIn('НЕ сигнал',text[1])
+        self.assertIn('不构成做多或做空信号',text[1])
         self.assertIn('WATCH',text[1])

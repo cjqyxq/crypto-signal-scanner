@@ -1,4 +1,4 @@
-"""t46: сводка по счёту (account_report) и кандидаты paper -> live в понедельничной сводке."""
+"""t46：帐户摘要 (account_report) 和论文 -> 周一现场候选人摘要。"""
 import io
 import json
 import sys
@@ -29,33 +29,33 @@ class ReportTextTests(unittest.TestCase):
 
     def test_full_report(self):
         txt = ar.build_text((1000.0, 800.0), [self.pos()], [self.tr(), self.tr(sym='SOL', pnl=-4.0, model=None, exit_t=NOW - DAY)], NOW)
-        self.assertTrue(txt.startswith('💼 Счёт BingX (read-only)'))
-        self.assertIn('эквити $1000.00 · доступно $800.00', txt)
-        self.assertIn('Нереализованный PnL: +$25.00', txt)
-        self.assertIn('ETH LONG · 0.5 монет · вход 3000 · маркировка 3050 · uPnL +$25.00 · 5× · ликвидация ≈ 2400', txt)
-        self.assertIn('МСК', txt)
-        self.assertIn('сигнал M1', txt)
-        self.assertIn('· ручная', txt)
-        self.assertIn('Итог за 7 дн.: +$5.80 · прибыльных 1 из 2', txt)
+        self.assertTrue(txt.startswith('💼 BingX 账户（只读）'))
+        self.assertIn('权益 $1000.00 · 可用 $800.00', txt)
+        self.assertIn('未实现盈亏：+$25.00', txt)
+        self.assertIn('ETH LONG · 0.5 枚 · 入场 3000 · 标记价 3050 · uPnL +$25.00 · 5× · 强平价 ≈ 2400', txt)
+        self.assertIn('莫斯科时间', txt)
+        self.assertIn('信号 M1', txt)
+        self.assertIn('· 手动', txt)
+        self.assertIn('近 7 天合计：+$5.80 · 盈利 1 / 2', txt)
 
     def test_empty_and_unavailable(self):
         txt = ar.build_text(None, [], [], NOW)
-        self.assertIn('Открытых позиций нет', txt)
-        self.assertIn('Закрытых сделок за 7 дн. нет', txt)
-        self.assertIn('Баланс: недоступен', txt)
+        self.assertIn('暂无未平仓持仓', txt)
+        self.assertIn('近 7 天无已平仓交易', txt)
+        self.assertIn('余额：不可用', txt)
         txt = ar.build_text(None, None, None, NOW, parts={'positions': 'http_401'})
-        self.assertIn('Позиции: недоступны', txt)
-        self.assertIn('Не получено: positions (http_401)', txt)
+        self.assertIn('持仓：不可用', txt)
+        self.assertIn('未获取：positions (http_401)', txt)
 
     def test_msk_time(self):
-        # 2027-01-15T00:30:00Z = 03:30 МСК
+        # 2027-01-15T00:30:00Z = 03:30 莫斯科时间
         import datetime as dt
         ms = int(dt.datetime(2027, 1, 15, 0, 30, tzinfo=dt.timezone.utc).timestamp() * 1000)
         self.assertEqual(ar.msk(ms), '15.01 03:30')
 
     def test_old_trades_excluded(self):
         txt = ar.build_text((1.0, 1.0), [], [self.tr(exit_t=NOW - 8 * DAY)], NOW)
-        self.assertIn('Закрытых сделок за 7 дн. нет', txt)
+        self.assertIn('近 7 天无已平仓交易', txt)
 
     def test_parsers(self):
         self.assertEqual(ar.balance_info({'balance': {'asset': 'USDT', 'equity': '123.4', 'availableMargin': '100'}}), (123.4, 100.0))
@@ -99,7 +99,7 @@ class MainPrivacyTests(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         for bad in ('777.77', '555.55', '3333', '11.1', '44.4', '111.0'):
             self.assertNotIn(bad, out)
-        self.assertIn(b'777.77', sent[0])                         # в Telegram — есть
+        self.assertIn(b'777.77', sent[0])                         # 在电报中 - 是的
 
     def test_account_unavailable(self):
         rc, out, sent = self.run_main(self.snap(ok=False))
@@ -119,7 +119,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('account_report:', t)
         self.assertIn('type: boolean', t)
         self.assertIn('default: false', t)
-        self.assertNotIn('schedule:', t)   # расписание GitHub отключено пользователем (bfdec24); запуски — внешний cron-job.org
+        self.assertNotIn('\n  schedule:', t)   # GitHub 计划被用户禁用 (bfdec24)；启动 - 外部 cron-job.org
         self.assertIn('python account_report.py', t)
         self.assertIn("if: ${{ github.event_name == 'workflow_dispatch' && inputs.account_report }}", t)
         self.assertEqual(t.count("if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.account_report) }}"), 2)   # scan + save state
@@ -144,7 +144,7 @@ class PromotionTests(unittest.TestCase):
         return ps.promotion_candidates({'paper': p}, NOW, s or self.S)
 
     def test_ready_requires_pf_n_and_days(self):
-        c = self.cands([paper('P_READY', [1.0] * 15 + [-0.5] * 10, 20)])            # PF 3.0, n=25, 20 дн.
+        c = self.cands([paper('P_READY', [1.0] * 15 + [-0.5] * 10, 20)])            # PF 3.0，n=25，20 天。
         self.assertEqual([r['model'] for r in c['ready']], ['P_READY'])
         self.assertEqual(c['ready'][0]['n'], 25)
         self.assertAlmostEqual(c['ready'][0]['pf'], 3.0)
@@ -153,14 +153,14 @@ class PromotionTests(unittest.TestCase):
         c = self.cands([paper('P_NEAR', [1.0] * 12 + [-0.5] * 6, 20)])              # n=18
         self.assertEqual(c['ready'], [])
         self.assertEqual([r['model'] for r in c['near']], ['P_NEAR'])
-        self.assertEqual(c['near'][0]['why'], 'мало сделок')
+        self.assertEqual(c['near'][0]['why'], '交易样本偏少')
 
     def test_pf_threshold_strict_and_history_short(self):
         c = self.cands([paper('P_LOWPF', [1.0] * 13 + [-1.0] * 12, 30)])            # PF 1.08
         self.assertEqual((c['ready'], c['near']), ([], []))
-        c = self.cands([paper('P_SHORT_HIST', [1.0] * 20 + [-0.5] * 8, 5)])         # n=28, но 5 дней
+        c = self.cands([paper('P_SHORT_HIST', [1.0] * 20 + [-0.5] * 8, 5)])         # n=28，但 5 天
         self.assertEqual(c['ready'], [])
-        self.assertEqual(c['near'][0]['why'], 'мало истории по времени')
+        self.assertEqual(c['near'][0]['why'], '历史跨度不足')
 
     def test_live_models_not_listed_and_wr_flag(self):
         c = self.cands([paper('LIVE_X', [1.0] * 30, 30), paper('P_READY', [2.0] * 10 + [-0.5] * 15, 30)])   # WR 40%
@@ -168,25 +168,25 @@ class PromotionTests(unittest.TestCase):
         self.assertNotIn('LIVE_X', names)
         self.assertTrue(c['ready'][0]['wr_low'])
         txt = '\n'.join(ps.promotion_lines(c, self.S))
-        self.assertIn('⚠️ WR < 45%', txt)
-        self.assertIn('WR 40%', txt)
+        self.assertIn('⚠️ 胜率 < 45%', txt)
+        self.assertIn('胜率 40%', txt)
 
     def test_block_text_and_settings_hint(self):
         c = self.cands([paper('P_READY', [1.0] * 15 + [-0.5] * 10, 20), paper('P_NEAR', [1.0] * 12 + [-0.5] * 6, 20)])
         txt = '\n'.join(ps.promotion_lines(c, self.S))
-        self.assertIn('🎓 Кандидаты в реал (только предложение)', txt)
+        self.assertIn('🎓 可晋升候选（仅供参考', txt)
         self.assertIn('active_models', txt)
         self.assertIn('paper_only_models', txt)
-        self.assertIn('Почти готовы', txt)
+        self.assertIn('接近达标', txt)
         self.assertEqual(ps.DEFAULTS['promotion']['mode'], 'suggest')
         empty = '\n'.join(ps.promotion_lines({'ready': [], 'near': []}, self.S))
-        self.assertIn('Готовых нет', empty)
+        self.assertIn('暂无达标候选', empty)
         self.assertEqual(ps.promotion_lines(None, self.S), [])
 
     def test_weekly_text_includes_block(self):
         c = self.cands([paper('P_READY', [1.0] * 15 + [-0.5] * 10, 20)])
         txt = ps.weekly_summary_text({'models': {}}, {'promotion': c})
-        self.assertIn('🎓 Кандидаты в реал', txt)
+        self.assertIn('🎓 可晋升候选', txt)
 
 
 if __name__ == '__main__':

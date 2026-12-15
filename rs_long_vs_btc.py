@@ -1,21 +1,21 @@
-"""RS_LONG_VS_BTC_DOWN_1H — «монета сильнее BTC, пока BTC падает». ТОЛЬКО paper (в Telegram не уходит, live не бывает).
+"""RS_LONG_VS_BTC_DOWN_1H - “当 BTC 下跌时，代币比 BTC 更强。”仅纸质（不会发送到 Telegram，也不会实时发生）。
 
-Идея: при режиме BTC 4H = DOWNTREND/TRANSITION берём LONG по монетам, которые за последние N часов обогнали BTC на порог,
-с подтверждением объёмом и трендом/структурой. Живой блок лонгов по режиму BTC (block_btc_4h_regimes_long) НЕ меняется: модель
-только в paper_only_models, а режим/шок BTC пишутся аннотациями (what-if).
+想法：在 BTC 4H = DOWNTREND/TRANSITION 模式下，我们做多过去 N 小时内超过 BTC 阈值的币种，
+通过交易量和趋势/结构进行确认。活块 多单(LONG) 按 BTC 模式 (block_btc_4h_regimes_long) 不会改变：模型
+仅在 paper_only_models 中，并且 BTC 模式/冲击是用注释编写的（假设）。
 
-Правила на закрытых 1h-барах (как в бэктесте rs_long_backtest.py — одна и та же функция `signal`):
-* Режим BTC 4H (market_regime_gate._asof_4h) ∈ regimes (по умолчанию DOWNTREND, TRANSITION).
-* Относительная сила: доходность монеты за ret_hours часов − доходность BTC за те же часы ≥ min_outperf_pct (п.п.);
-  собственная доходность монеты ≥ min_coin_ret_pct (по умолчанию > 0 — монета реально растёт); при btc_ret_max_pct задан — BTC ≤ порога.
-* Объём сигнального бара ≥ min_vol_ratio × среднее за vol_bars предыдущих баров.
-* Подтверждение: close > EMA(ema_bars) и/или структура (structure=True: пробой максимума предыдущих break_bars баров и
-  higher-low: минимум последних 6 баров выше минимума 6 предыдущих).
-* Стоп = max(min_stop_pct, atr_mult × ATR14 в %) ниже входа (не меньше 2%); стоп дальше max_stop_pct — пропуск.
-* Тейк — служебный 2R по правилу журнала (with_full_stop_policy); учёт исхода — частичная фиксация 50% на +1R и трейлинг остатка
-  (exit_sim.simulate_trail, trailing_runner), выход по времени для остатка не применяется.
-* Одна открытая бумажная позиция на символ и модель (журнал). Комиссии/проскальзывание — как у остальных paper-моделей (FEE/SLIP).
-Только GET публичных котировок BingX; ордера не ставятся."""
+1 小时封闭柱的规则（如 回测 rs_long_backtest.py - 相同的“信号”函数）：
+* BTC 4H 模式 (market_regime_gate._asof_4h) ε 机制（默认下降趋势、过渡）。
+* 相对强度：ret_hours 小时内的代币盈利能力 − 同一小时内的 BTC 盈利能力 ≥ min_outperf_pct (pp)；
+  代币自身的盈利能力 ≥ min_coin_ret_pct （默认> 0 - 代币确实在增长）；当 btc_ret_max_pct 设置时 - BTC ≤ 阈值。
+* 体积 信号 bar ≥ min_vol_ratio × 之前柱的 vol_bars 平均值。
+* 确认：收盘价 > EMA(ema_bars) 和/或结构（结构 = True：突破之前的突破柱的最大值并且
+  较高-低点：最后 6 个柱的最低价高于前 6 个柱的最低价）。
+* 止损 = max(min_stop_pct, atr_mult × ATR14 in %) 下面 入场 （不少于2%）； 止损 进一步 max_stop_pct - 跳过。
+* 止盈 — 根据日志规则的服务2R（with_full_stop_policy）；考虑结果 - 50% 部分固定在 +1R 并落后于其余部分
+  (exit_sim.simulate_trail, trailing_runner), 出场 基于时间的余额不适用。
+* 每个符号和型号（杂志）有一个打开的纸张位置。佣金/滑点与其他纸质模型相同（FEE/SLIP）。
+仅获取公开的BingX报价；没有下订单。"""
 import time
 from concurrent.futures import ThreadPoolExecutor
 from math import isfinite
@@ -28,13 +28,13 @@ NAME = 'RS_LONG_VS_BTC_DOWN_1H'
 H1 = 3_600_000
 KLINE = 'https://open-api.bingx.com/openApi/swap/v3/quote/klines'
 TICKER = 'https://open-api.bingx.com/openApi/swap/v2/quote/ticker'
-# По умолчанию — вариант D_BTC_FALLING бэктеста (BTC за ret_hours действительно падает: ≤ −0.5%); см. README.
+# 默认情况下 - 选项 D_BTC_FALLING 回测 （BTC确实在ret_hours内下跌：≤-0.5%）；请参阅自述文件。
 DEFAULT = {'enabled': True, 'regimes': ['DOWNTREND', 'TRANSITION'], 'ret_hours': 12, 'min_outperf_pct': 3.0,
            'min_coin_ret_pct': 0.0, 'btc_ret_max_pct': -0.5, 'vol_bars': 24, 'min_vol_ratio': 1.0,
            'ema_bars': 20, 'structure': False, 'break_bars': 12,
            'min_stop_pct': 2.0, 'atr_mult': 1.5, 'max_stop_pct': 10.0,
            'min_quote_volume_usd': 50000, 'max_symbols': 600, 'workers': 6, 'pace_s': 0.05, 'time_budget_s': 70,
-           # ограничения нагрузки (в бэктесте те же): лучшие по обгону BTC за час, открытых бумажных сделок и новых за сутки
+           # 负载限制（在 回测 相同）：每小时超越 BTC、开放纸质交易和每天新交易的最佳者
            'max_new_per_run': 3, 'max_open': 25, 'max_per_day': 24, 'open_now': 0}
 
 
@@ -60,8 +60,8 @@ def atr14(bars, n=14):
 
 
 def signal(symbol, bars, btc_bars, btc_regime, cfg=None):
-    """-> (кандидат | None, статус). bars/btc_bars — закрытые 1h-свечи по возрастанию, последняя — сигнальная (одно время).
-    btc_regime — режим BTC 4H на закрытие сигнального бара."""
+    """->（候选人 | 无，状态）。酒吧/btc_bars — 关闭 1 小时-K线 上升，最后 - 信号 （一次）。
+    btc_regime — BTC 4H 平仓模式 信号 酒吧。"""
     c = dict(DEFAULT, **(cfg or {}))
     n = int(c['ret_hours'])
     need = max(n + 1, int(c['vol_bars']) + 1, int(c['ema_bars']) * 2, 30)
@@ -108,7 +108,7 @@ def signal(symbol, bars, btc_bars, btc_regime, cfg=None):
 
 
 def universe(raw_doc, cfg):
-    """Все крипто-USDT перпетуалы с оборотом >= порога (без отсечения топ-N), по убыванию оборота; BTC исключён."""
+    """所有交易额 >= 阈值的加密货币 USDT 永续合约（不剔除前 N 名），按交易额降序排列；比特币被排除在外。"""
     if not isinstance(raw_doc, dict) or str(raw_doc.get('code', 0)) != '0':
         return []
     out = []
@@ -130,7 +130,7 @@ def universe(raw_doc, cfg):
 
 
 def scan(state, now_ms, cfg, fetch, sleep=time.sleep):
-    """-> (список кандидатов, info). Никогда не бросает исключений. Только GET публичных котировок."""
+    """->（候选人名单，信息）。从不抛出异常。仅获取公开报价。"""
     c = dict(DEFAULT, **(cfg or {}))
     info = {'universe': 0, 'checked': 0, 'candidates': 0, 'errors': [], 'status': 'OK', 'by_status': {}, 'btc_regime': None}
     if not c.get('enabled', True):
@@ -151,10 +151,10 @@ def scan(state, now_ms, cfg, fetch, sleep=time.sleep):
     info['btc_regime'] = regime
     info['universe'] = len(syms)
     if isinstance(state, dict) and (state.get('rs_long') or {}).get('last_sig') == sig_t:
-        info['status'] = 'ALREADY_SCANNED_THIS_BAR'      # сигналы часового бара уже выданы в предыдущем запуске
+        info['status'] = 'ALREADY_SCANNED_THIS_BAR'      # 信号 小时栏已在上一次运行中发布
         return [], info
     if regime not in (c.get('regimes') or []):
-        info['status'] = 'BTC_REGIME_' + regime       # режим не подходит: монеты не запрашиваем
+        info['status'] = 'BTC_REGIME_' + regime       # 该模式不适合：我们不要求硬币
         return [], info
     t0 = time.time()
 
