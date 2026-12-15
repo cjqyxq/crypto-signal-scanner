@@ -82,6 +82,14 @@ BingX 最小下单量未校验（无合约数据）— 请在 App 内确认
 
 修改参数：编辑仓库根目录的 `settings.json`（`deposit_usd`、`risk_pct`（风险上限）、`max_leverage`、`min_stop_pct`、`daily_loss_limit_pct`、`max_signals_per_day`、`active_models`），或在 workflow 中设置环境变量 `DEPOSIT_USD`、`RISK_PCT`、`ACTIVE_MODELS` 等。
 
+### 只扫描 Binance 可下单的币种（`binance_symbols_only`）
+
+默认开启（`settings.json → binance_symbols_only: true`，环境变量 `BINANCE_SYMBOLS_ONLY=0` 可关闭）：扫描宇宙在 BingX 合约清单之上叠加 **Binance USDT-M 永续白名单**（`binance_perp_filter.py`，公开 `GET /fapi/v1/exchangeInfo`），只保留两边都有对应永续合约的币种（含 `1000SHIB` 这类 1000X 变体映射，`SHIB` 视为可下单）。这样发到 Telegram 的信号都能在 Binance 找到对应永续下单。要点：
+
+- 白名单缓存在 state（`binance_perp`，每天最多刷新一次）；GitHub runner 的 IP 被 Binance 拒（HTTP 451/403）时沿用旧缓存，从未成功获取过则不过滤（fail-open，扫描照常并在 `universe_info.binance_symbols_only` 标记 `BINANCE_WHITELIST_UNAVAILABLE_FAIL_OPEN`）；
+- 已有纸面仓位跟踪的币（pinned）即使不在 Binance 也继续扫描，保证模拟仓位能正常走到平仓；
+- 被排除的币种会记录在 `universe_info.binance_symbols_only.excluded_bingx_only`，并可核对被过滤掉的都是 Binance 未上市的合约。
+
 > 信号可能稀少且成批出现：约 3 周的纸面日志显示，经过滤后平均每天约 0.8–2.5 个信号（限额 4/天），但大多数日子没有信号（21 天中只有 7 天有信号），而在暴跌日会一次来很多（所以有每天 4 个的限额）。
 
 ### 只读访问 BingX 账户（可选）

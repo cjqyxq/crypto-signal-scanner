@@ -529,6 +529,7 @@
   "deposit_usd": 500.0,
   "risk_pct": 2.0,
   "cost_pct": 0.2,
+  "binance_symbols_only": true,
   "fees": {
     "enabled": true,
     "taker_fee_pct": 0.05,

@@ -172,3 +172,10 @@
 - 仅公开 GET（BingX K线、Binance `/futures/data/globalLongShortAccountRatio`）；无订单、无机密、无账户数据。
 - 现行 VWAP_RANGE_REV_1H 与 vwap_range_mr_sens 规格的差异（模型未改动）：(1) 通道 = VWAP12 ± 1 个局部 σ（同样 12 根K线典型价的成交量加权标准差），而不是 1 个日 σ（30 天 1h 收益率 std ×√24）→ 入场频繁得多且更贴近 VWAP（到止盈距离的中位数 ≈1.4%，而山寨币的 1σ_日 通常为 3–6%），成本吃掉 R 的显著部分（每轮 ≈0.09R）；(2) 宇宙 — 所有成交额 ≥ $300k 的 BingX USDT 永续（约 190 个币），而不是 11 个币；(3) 入场按**下一根**K线开盘（日志 OBSERVED_NEXT_FUTURE_OPEN），而不是按信号收盘；(4) 日志成本每边 0.05% 手续费 + 0.05% 滑点（每轮 0.2%），而研究为 0.14%（A）；(5) 止损过滤 0.05–25% 和标注 stop_below_live_min（规格中没有）；(6) 日志结果在 K线内按 high/low 计算（有歧义时止损优先），而研究只按收盘出场；最长 48 根K线一致；(7) ER 用 |Δclose|（算术）而非对数收益率 — 差异可忽略；(8) VWAP 权重用 BingX 基础成交量，研究用 Binance 报价成交量。其余一致：VWAP12 按 (H+L+C)/3、ER72<0.1、双向、TP = 入场时 VWAP、SL = 距离的 1.5 倍、最长 48 小时。
 - 2026-12-14：VWAP_RANGE_REV_1H → live，低优先级，风险 0.5%，杠杆 ≤ 5×（与 ROLLING_VWAP_REV_SHORT_15M 相同）。
+
+
+## 只扫描 Binance 可下单的币种（2026-12-15）
+- 新增 `binance_perp_filter.py`：解析 Binance `/fapi/v1/exchangeInfo`（PERPETUAL + USDT + TRADING），并提供 1000X 变体映射（`SHIB` ↔ `1000SHIB`）。仅用于「可下单性」过滤，行情数据源仍是 BingX。
+- `scanner.py`：在宇宙选择（`select_bingx_universe`）之后对 `scan_symbols` 做交集过滤；pinned（有未平仓纸面仓位）不过滤；`universe_info.binance_symbols_only` 记录白名单数量、缓存状态、被排除币种。
+- 白名单缓存在 `state.binance_perp`（每天最多刷新一次）；Binance 不可达（如 GitHub runner 被 HTTP 451）时沿用缓存，从未成功获取过则 fail-open（不过滤），并记录 `BINANCE_WHITELIST_UNAVAILABLE_FAIL_OPEN`。
+- 配置：`settings.json → binance_symbols_only: true`（默认开）；环境变量 `BINANCE_SYMBOLS_ONLY=0` 可关闭。测试：`tests/test_binance_perp_filter.py`。

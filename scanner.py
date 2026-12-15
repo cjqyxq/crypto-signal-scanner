@@ -23,6 +23,7 @@ from smc_probes import latest as smc_probe_candidates, NAMES as SMC_NAMES, VERSI
 from extra_probes import latest as extra_probe_candidates
 from weak_short_paper import latest as weak_short_paper_candidates
 import bingx_account  # PUBLIC：只读帐户
+import binance_perp_filter  # PUBLIC：Binance 可下单性白名单（只扫描两边都有的永续）
 import http_retry
 import position_watch
 import cvd_flow  # 公开：CVD 代理（仅限纸质）
@@ -370,6 +371,39 @@ def main():
             pinned=pinned,tickers=crash_tickers)
     except Exception as exc:
         universe_info['error']=type(exc).__name__+':'+str(exc)[:140]
+    # Binance 可下单性过滤（默认开，BINANCE_SYMBOLS_ONLY=0 可关）：
+    # 只扫描 Binance 也有对应 USDT 永续的币种（含 1000X 变体映射），否则信号在
+    # Binance 无法下单。白名单缓存在 state（每天刷新）；Binance 不可达时沿用
+    # 缓存，从未成功获取过则不过滤（fail-open，扫描照常）。
+    universe_info['binance_symbols_only']={'enabled':False,'status':'DISABLED_BY_ENV'}
+    try:
+        _bs_env=(os.getenv('BINANCE_SYMBOLS_ONLY','1').strip().lower() not in ('0','false','no','off'))
+        _bs_setting=True
+        try:
+            _bs_setting=bool(public_signals.load_settings(ROOT).get('binance_symbols_only',True))
+        except Exception:
+            pass
+        if _bs_env and _bs_setting:
+            _bs_bases,_bs_info=binance_perp_filter.cache_whitelist(
+                state,int(time.time()*1000),lambda url: http_json(url))
+            _kept,_excl=binance_perp_filter.filter_symbols(scan_symbols,_bs_bases,pinned=pinned)
+            scan_symbols=_kept
+            universe_info['binance_symbols_only']={
+                'enabled':True,
+                'status':('BINANCE_LISTED_ONLY' if _bs_bases
+                          else 'BINANCE_WHITELIST_UNAVAILABLE_FAIL_OPEN'),
+                'whitelist_count':_bs_info.get('count',0),
+                'cached':_bs_info.get('cached'),
+                'cache_age_hours':_bs_info.get('age_hours'),
+                'error':_bs_info.get('error'),
+                'excluded_bingx_only':_excl,
+                'kept_pinned_off_binance':[x for x in _kept if _bs_bases and x not in _bs_bases]}
+            print(f"binance_perp_filter: whitelist={_bs_info.get('count',0)} "
+                  f"selected={len(scan_symbols)} excluded={len(_excl)} "
+                  f"cached={_bs_info.get('cached')} error={_bs_info.get('error')}")
+    except Exception as exc:
+        universe_info['binance_symbols_only']={'enabled':True,'status':'FILTER_ERROR_FAIL_OPEN',
+                                               'error':type(exc).__name__+':'+str(exc)[:120]}
     universe_info['journal_read_errors']=journal_errors
     universe_info['active_paper_required']=len(pinned)
     universe_info['selected_for_scan']=len(scan_symbols)
