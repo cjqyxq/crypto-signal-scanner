@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-16",
+  "sent": {
+    "total": 0,
+    "by_model": {},
+    "by_grade": {}
+  },
+  "blocked_by_reason": {
+    "BTC_4H_UNKNOWN_LONG": 5,
+    "BTC_4H_UNKNOWN_SHORT": 8,
+    "MAJORS_ONLY": 71,
+    "BTC_4H_DOWNTREND_LONG": 15,
+    "STOP_BELOW_MIN": 1
+  },
+  "not_sent_by_grade": {},
+  "closed_today": {
+    "live_sent": {
+      "total": {
+        "n": 0,
+        "total_r": 0,
+        "avg_r": null,
+        "pf": null,
+        "wr_pct": null
+      },
+      "by_model": {},
+      "by_grade": {},
+      "by_exit_reason": {},
+      "by_funding_pass": {}
+    },
+    "tracked_not_sent": {
+      "total": {
+        "n": 2,
+        "total_r": -0.116,
+        "avg_r": -0.0578,
+        "pf": 0.888,
+        "wr_pct": 50.0
+      },
+      "by_model": {
+        "VWAP_RANGE_REV_1H": {
+          "n": 2,
+          "total_r": -0.116,
+          "avg_r": -0.0578,
+          "pf": 0.888,
+          "wr_pct": 50.0
+        }
+      },
+      "by_grade": {
+        "C": {
+          "n": 2,
+          "total_r": -0.116,
+          "avg_r": -0.0578,
+          "pf": 0.888,
+          "wr_pct": 50.0
+        }
+      }
+    },
+    "paper_only": {
+      "total": {
+        "n": 4,
+        "total_r": -3.728,
+        "avg_r": -0.9319,
+        "pf": 0.0,
+        "wr_pct": 0.0
+      },
+      "by_model": {
+        "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H": {
+          "n": 1,
+          "total_r": -1.103,
+          "avg_r": -1.103,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "RS_LONG_VS_BTC_DOWN_1H": {
+          "n": 2,
+          "total_r": -2.083,
+          "avg_r": -1.0417,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "VWAP_RANGE_REV_1H": {
+          "n": 1,
+          "total_r": -0.541,
+          "avg_r": -0.5412,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        }
+      },
+      "by_exit_reason": {
+        "stop": {
+          "n": 3,
+          "total_r": -3.186,
+          "avg_r": -1.0621,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "time_exit": {
+          "n": 1,
+          "total_r": -0.541,
+          "avg_r": -0.5412,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        }
+      },
+      "by_funding_pass": {
+        "PASS": {
+          "n": 4,
+          "total_r": -3.728,
+          "avg_r": -0.9319,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        }
+      }
+    },
+    "funding_all": {
+      "PASS": {
+        "n": 6,
+        "total_r": -3.843,
+        "avg_r": -0.6405,
+        "pf": 0.193,
+        "wr_pct": 16.7
+      }
+    }
+  }
+}

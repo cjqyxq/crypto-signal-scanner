@@ -1,0 +1,843 @@
+{
+  "version": "SCANNER_DIAGNOSTICS_V1_20261128",
+  "generated_ms": 1797403670485,
+  "source_scan": "2026-12-16T06:47:50.477701+00:00",
+  "live_enabled": false,
+  "portfolio": {
+    "records": 0,
+    "closed": 0,
+    "wins": 0,
+    "win_rate_pct": null,
+    "net_r": 0,
+    "profit_factor": null,
+    "max_closed_drawdown_r": 0,
+    "statuses": {},
+    "execution": {
+      "timestamped_entries": 0,
+      "mean_signal_to_entry_minutes": null,
+      "mean_signal_to_detection_minutes": null,
+      "mean_adverse_market_move_before_entry_bps": null,
+      "closed_with_cost_decomposition": 0,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0,
+      "modeled_slippage_r": 0,
+      "invalid_or_unverifiable_reasons": {},
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "modeled_pnl_pct_fixed_reference": 0,
+    "max_closed_drawdown_pct_fixed_reference": 0,
+    "minimum_closed_for_review": 15,
+    "remaining_to_review": 15,
+    "review_count_reached": false,
+    "automatic_live_activation": false
+  },
+  "risk": {
+    "current_paper_per_trade_cap_pct": 1,
+    "current_paper_total_cap_pct": 2,
+    "future_live_pilot_per_trade_pct": 2,
+    "future_live_pilot_total_cap_pct": 4,
+    "future_policy_active": false,
+    "pending_included": true,
+    "missing_records_keep_reservations": true,
+    "active_reservations": [],
+    "reserved_risk_pct": 0,
+    "unknown_risk_records": 0,
+    "by_symbol_pct": {},
+    "correlation_note": "All coins share one total cap; no measured correlation model"
+  },
+  "rejected": {
+    "by_first_reason": {},
+    "by_strategy": {},
+    "interpretation": "Existing raw PAPER outcomes, not executable missed profit or causal proof of a bad filter",
+    "scope": "Registered and first-screened directional portfolio candidates; pre-registration rejects are not covered"
+  },
+  "execution_by_strategy": {
+    "BREAKOUT_OI_VOL_4H": {
+      "timestamped_entries": 4,
+      "mean_signal_to_entry_minutes": 240.0,
+      "mean_signal_to_detection_minutes": 16.9036,
+      "mean_adverse_market_move_before_entry_bps": 99.1801,
+      "closed_with_cost_decomposition": 0,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0,
+      "modeled_slippage_r": 0,
+      "invalid_or_unverifiable_reasons": {
+        "setup_touched_before_delayed_entry": 1
+      },
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "CVD_DIVERGENCE_REV_1H": {
+      "timestamped_entries": 7,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 17.2847,
+      "mean_adverse_market_move_before_entry_bps": 24.1549,
+      "closed_with_cost_decomposition": 2,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0.063011,
+      "modeled_slippage_r": 0.063011,
+      "invalid_or_unverifiable_reasons": {},
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "OI_PRICE_EXPANSION_PROXY_SHORT_1H": {
+      "timestamped_entries": 16,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 17.3271,
+      "mean_adverse_market_move_before_entry_bps": 18.1529,
+      "closed_with_cost_decomposition": 14,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0.888784,
+      "modeled_slippage_r": 0.888786,
+      "invalid_or_unverifiable_reasons": {},
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "OI_PRICE_EXPANSION_REAL_OI_LONG_1H": {
+      "timestamped_entries": 1,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 17.2697,
+      "mean_adverse_market_move_before_entry_bps": -61.7577,
+      "closed_with_cost_decomposition": 0,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0,
+      "modeled_slippage_r": 0,
+      "invalid_or_unverifiable_reasons": {},
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H": {
+      "timestamped_entries": 20,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 17.318,
+      "mean_adverse_market_move_before_entry_bps": 18.2397,
+      "closed_with_cost_decomposition": 19,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 1.267609,
+      "modeled_slippage_r": 1.267611,
+      "invalid_or_unverifiable_reasons": {},
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "OVERSOLD_HL_BREAK_LONG_1H": {
+      "timestamped_entries": 66,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 16.989,
+      "mean_adverse_market_move_before_entry_bps": -8.1485,
+      "closed_with_cost_decomposition": 30,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0.809491,
+      "modeled_slippage_r": 0.809487,
+      "invalid_or_unverifiable_reasons": {},
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "PUMP_FADE_SHORT_15M_1H": {
+      "timestamped_entries": 180,
+      "mean_signal_to_entry_minutes": 19.5,
+      "mean_signal_to_detection_minutes": 2.6009,
+      "mean_adverse_market_move_before_entry_bps": 47.9011,
+      "closed_with_cost_decomposition": 170,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 4.804687,
+      "modeled_slippage_r": 4.804699,
+      "invalid_or_unverifiable_reasons": {
+        "setup_touched_before_delayed_entry": 32,
+        "invalid_full_stop_target": 1
+      },
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "RS_LONG_VS_BTC_DOWN_1H": {
+      "timestamped_entries": 17,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 3.3623,
+      "mean_adverse_market_move_before_entry_bps": 6.8823,
+      "closed_with_cost_decomposition": 14,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0.310038,
+      "modeled_slippage_r": 0.310038,
+      "invalid_or_unverifiable_reasons": {
+        "setup_touched_before_delayed_entry": 7
+      },
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "VP_SUPPORT_LONG_1H": {
+      "timestamped_entries": 27,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 19.2632,
+      "mean_adverse_market_move_before_entry_bps": 100.0903,
+      "closed_with_cost_decomposition": 21,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0.615222,
+      "modeled_slippage_r": 0.61522,
+      "invalid_or_unverifiable_reasons": {
+        "setup_touched_before_delayed_entry": 9
+      },
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "VWAP_RANGE_REV_1H": {
+      "timestamped_entries": 687,
+      "mean_signal_to_entry_minutes": 60.0,
+      "mean_signal_to_detection_minutes": 14.7537,
+      "mean_adverse_market_move_before_entry_bps": -10.5187,
+      "closed_with_cost_decomposition": 609,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 33.676563,
+      "modeled_slippage_r": 33.676552,
+      "invalid_or_unverifiable_reasons": {
+        "setup_touched_before_delayed_entry": 233,
+        "delayed_entry_outside_bracket": 1
+      },
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    },
+    "WEAK_BREAKDOWN_VOLUME_GUARD_SHORT_4H_PAPER": {
+      "timestamped_entries": 5,
+      "mean_signal_to_entry_minutes": 240.0,
+      "mean_signal_to_detection_minutes": 16.7934,
+      "mean_adverse_market_move_before_entry_bps": -37.4047,
+      "closed_with_cost_decomposition": 2,
+      "incomplete_closed_cost_records": 0,
+      "fee_r": 0.069185,
+      "modeled_slippage_r": 0.276731,
+      "invalid_or_unverifiable_reasons": {
+        "setup_touched_before_delayed_entry": 1
+      },
+      "funding_included": false,
+      "costs_already_in_net_r": true,
+      "slippage_is_modeled_not_observed": true
+    }
+  },
+  "experiments": {
+    "version": "ISOLATED_STRATEGY_LAB_V1_20261128",
+    "generated_ms": 1797403653701,
+    "started_ms": 1796983433161,
+    "mode": "ISOLATED_PROSPECTIVE_PAPER",
+    "new_registered": 0,
+    "strategies": {
+      "MTF_LAB_WEEKLY_FLIP_SHORT_1H": {
+        "registered": 33,
+        "closed": 28,
+        "open": 4,
+        "pending": 0,
+        "invalid": 1,
+        "unverifiable": 0,
+        "win_rate_pct": 39.3,
+        "profit_factor": 0.396,
+        "net_r": -10.6253,
+        "max_closed_dd_r": 11.435,
+        "target_closed_paper_signals": 30,
+        "closed_with_timestamped_future_entry": 28,
+        "closed_legacy_unverified_entry": 0,
+        "execution_policy_results": {
+          "NET_2R_FROM_ACTUAL_ENTRY_V1_20261127": {
+            "closed": 28,
+            "net_r": -10.625294,
+            "open": 4,
+            "pending": 0
+          }
+        }
+      }
+    },
+    "models": [
+      "ROLLING_LAB_VWAP_BASE_SHORT_15M",
+      "ROLLING_LAB_VWAP_TREND_SHORT_15M",
+      "ROLLING_LAB_VWAP_RETEST_SHORT_15M",
+      "BREAK_LAB_RETEST_LONG_1H",
+      "BREAK_LAB_RETEST_SHORT_1H",
+      "SWEEP_LAB_CONFIRMED_LONG_1H",
+      "SWEEP_LAB_CONFIRMED_SHORT_1H",
+      "BREAK_LAB_NR7_UTC_LONG_1H",
+      "BREAK_LAB_NR7_UTC_SHORT_1H",
+      "MTF_LAB_WEEKLY_FLIP_LONG_1H",
+      "MTF_LAB_WEEKLY_FLIP_SHORT_1H",
+      "SWEEP_LAB_NR7_FAILURE_LONG_1H",
+      "SWEEP_LAB_NR7_FAILURE_SHORT_1H",
+      "ROLLING_LAB_VWAP_4H_BASE_15M",
+      "ROLLING_LAB_VWAP_4H_STRESS_15M",
+      "ROLLING_LAB_VWAP_QUALITY_SHORT_15M",
+      "SWEEP_LAB_BASE_SHORT_1H",
+      "SWEEP_LAB_TREND_SHORT_1H",
+      "SWEEP_LAB_QUALITY_SHORT_1H",
+      "ROLLING_LAB_VWAP_BALANCED_SHORT_15M"
+    ],
+    "funding_included": false,
+    "live_enabled": false,
+    "included_in_main_portfolio": false,
+    "fee_each_side": 0.0005,
+    "slippage_each_side": 0.0005,
+    "vwap_4h_paired_execution": {
+      "signals": 0,
+      "both_closed": 0,
+      "base_net_r": 0,
+      "stress_net_r": 0,
+      "status_pairs": {},
+      "funding_included": false,
+      "slippage_each_side": {
+        "ROLLING_LAB_VWAP_4H_BASE_15M": 0.0005,
+        "ROLLING_LAB_VWAP_4H_STRESS_15M": 0.0015
+      }
+    },
+    "compact_vwap": {
+      "model": "ROLLING_LAB_VWAP_BALANCED_SHORT_15M",
+      "reward_to_stop_ratio": 1.0,
+      "status": "PROSPECTIVE_PAPER_RETEST",
+      "baseline_model": "ROLLING_LAB_VWAP_BASE_SHORT_15M",
+      "source_signal_rules_unchanged": true,
+      "telegram_baseline_replaced": true
+    },
+    "hourly_sweep_entry_policy": {
+      "version": "SWEEP_1H_STRUCTURE_V1",
+      "stop": "Above signal high with 0.1 ATR buffer; at least original ATR stop",
+      "max_signal_range_atr": 2.5,
+      "max_stop_fraction": 0.06,
+      "max_entry_drift_signal_r": 0.25,
+      "min_remaining_stop_risk_ratio": 0.5,
+      "applies_to": "NEW_1H_SWEEP_SHORT_LAB_ROWS",
+      "trend_variant": "Local and BTC closed 1H bearish EMA alignment and falling EMA20"
+    },
+    "short_entry_comparison": {
+      "generated_ms": 1797403653701,
+      "funnel": {
+        "SWEEP_SHORT": {
+          "checked": 6679,
+          "setup": 123,
+          "volume": 64,
+          "risk_candidate": 37,
+          "quality": 28,
+          "trend": 1
+        },
+        "VWAP_SHORT": {
+          "checked": 168,
+          "setup": 2
+        }
+      },
+      "units": "Unique observed symbol/model/closed-candle; quality and trend are alternative branches",
+      "setups": 0,
+      "retest_states": {},
+      "immediate": {},
+      "retest": {},
+      "paired_closed": 0,
+      "paired_immediate_net_r": 0,
+      "paired_retest_net_r": 0,
+      "retest_window_bars": 3,
+      "fee_each_side": 0.0005,
+      "slippage_each_side": 0.0005,
+      "funding_included": false,
+      "target_net_r": 2,
+      "live_enabled": false
+    },
+    "short_quality_comparison": {
+      "sweep_models": [
+        "SWEEP_LAB_BASE_SHORT_1H",
+        "SWEEP_LAB_TREND_SHORT_1H",
+        "SWEEP_LAB_QUALITY_SHORT_1H"
+      ],
+      "vwap_models": [
+        "ROLLING_LAB_VWAP_BASE_SHORT_15M",
+        "ROLLING_LAB_VWAP_TREND_SHORT_15M",
+        "ROLLING_LAB_VWAP_QUALITY_SHORT_15M"
+      ],
+      "trend_filter": "Closed local 1H EMA20 below EMA50, close below EMA20",
+      "quality_volume_ratio": 1.5,
+      "quality_close_fraction_max": 0.35,
+      "sweep_upper_wick_fraction_min": 0.4,
+      "validation": "PROSPECTIVE_UNVALIDATED",
+      "baseline_targets_net_r": 2,
+      "fee_each_side": 0.0005,
+      "slippage_each_side": 0.0005
+    },
+    "slippage_overrides_by_model": {
+      "ROLLING_LAB_VWAP_4H_BASE_15M": 0.0005,
+      "ROLLING_LAB_VWAP_4H_STRESS_15M": 0.0015
+    },
+    "by_btc_1h_regime": {
+      "UP": {},
+      "DOWN": {
+        "MTF_LAB_WEEKLY_FLIP_SHORT_1H": {
+          "registered": 33,
+          "closed": 28,
+          "open": 4,
+          "pending": 0,
+          "invalid": 1,
+          "unverifiable": 0,
+          "win_rate_pct": 39.3,
+          "profit_factor": 0.396,
+          "net_r": -10.6253,
+          "max_closed_dd_r": 11.435,
+          "target_closed_paper_signals": 30,
+          "closed_with_timestamped_future_entry": 28,
+          "closed_legacy_unverified_entry": 0,
+          "execution_policy_results": {
+            "NET_2R_FROM_ACTUAL_ENTRY_V1_20261127": {
+              "closed": 28,
+              "net_r": -10.625294,
+              "open": 4,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "RANGE": {},
+      "UNKNOWN": {}
+    }
+  },
+  "active_research": {
+    "registered": 1341,
+    "closed": 881,
+    "wins": 430,
+    "losses": 451,
+    "win_rate_pct": 48.81,
+    "net_r": -88.69767,
+    "mean_net_r": -0.10068,
+    "profit_factor": 0.806,
+    "profit_factor_note": null,
+    "max_closed_dd_r": 127.82051,
+    "open": 149,
+    "pending": 26,
+    "invalid": 285,
+    "unverifiable": 0,
+    "uncertain_result_count": 0
+  },
+  "archive": {
+    "registered": 0,
+    "closed": 0,
+    "wins": 0,
+    "losses": 0,
+    "win_rate_pct": null,
+    "net_r": 0.0,
+    "mean_net_r": null,
+    "profit_factor": null,
+    "profit_factor_note": "UNDEFINED_NO_CLOSED_TRADES",
+    "max_closed_dd_r": 0.0,
+    "open": 0,
+    "pending": 0,
+    "invalid": 0,
+    "unverifiable": 0,
+    "uncertain_result_count": 0
+  },
+  "long_funnel": {
+    "started_ms": 1796983301577,
+    "found_this_scan": 0,
+    "models": {
+      "SWEEP_REVERSAL_LONG_1H": {
+        "found": 93,
+        "btc_passed": 0,
+        "registered": 0,
+        "selected": 0,
+        "opened": 0,
+        "closed": 0,
+        "net_r": 0.0,
+        "stages": {
+          "BTC_OR_SIGNAL: REQUIRES_TWO_CONSECUTIVE_CLOSED_BULL_4H_BARS": 93
+        }
+      },
+      "FAILED_BREAKDOWN_LONG_1H": {
+        "found": 5,
+        "btc_passed": 0,
+        "registered": 0,
+        "selected": 0,
+        "opened": 0,
+        "closed": 0,
+        "net_r": 0.0,
+        "stages": {
+          "BTC_OR_SIGNAL: REQUIRES_TWO_CONSECUTIVE_CLOSED_BULL_4H_BARS": 5
+        }
+      }
+    },
+    "paper_only": true
+  },
+  "research_r_is_not_portfolio_return": true,
+  "profit_review": {
+    "source_scan": "2026-12-16T06:47:50.477701+00:00",
+    "target_closed": 15,
+    "variants": [
+      {
+        "model": "MTF_LAB_WEEKLY_FLIP_SHORT_1H",
+        "source": "experiments",
+        "first_positive_scan": "2026-12-15T07:16:45.414359+00:00",
+        "initial_closed": 5,
+        "initial_net_r": 0.8097,
+        "closed": 28,
+        "net_r": -10.6253,
+        "remaining": 0,
+        "open": 4,
+        "pending": 0,
+        "status": "REVIEW_READY",
+        "positive_now": false
+      },
+      {
+        "model": "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H",
+        "source": "active",
+        "first_positive_scan": "2026-12-14T13:17:41.070656+00:00",
+        "initial_closed": 1,
+        "initial_net_r": 2.42332,
+        "closed": 19,
+        "net_r": 6.00622,
+        "remaining": 0,
+        "open": 1,
+        "pending": 1,
+        "status": "REVIEW_READY",
+        "positive_now": true
+      },
+      {
+        "model": "PUMP_FADE_SHORT_15M_1H",
+        "source": "active",
+        "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+        "initial_closed": 5,
+        "initial_net_r": 3.29754,
+        "closed": 170,
+        "net_r": 37.4563,
+        "remaining": 0,
+        "open": 10,
+        "pending": 5,
+        "status": "REVIEW_READY",
+        "positive_now": true
+      },
+      {
+        "model": "VP_SUPPORT_LONG_1H",
+        "source": "active",
+        "first_positive_scan": "2026-12-13T15:20:17.709823+00:00",
+        "initial_closed": 3,
+        "initial_net_r": 2.78405,
+        "closed": 21,
+        "net_r": -9.06888,
+        "remaining": 0,
+        "open": 6,
+        "pending": 2,
+        "status": "REVIEW_READY",
+        "positive_now": false
+      },
+      {
+        "model": "VWAP_RANGE_REV_1H",
+        "source": "active",
+        "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+        "initial_closed": 46,
+        "initial_net_r": 6.12852,
+        "closed": 609,
+        "net_r": -109.55755,
+        "remaining": 0,
+        "open": 78,
+        "pending": 13,
+        "status": "REVIEW_READY",
+        "positive_now": false
+      },
+      {
+        "model": "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
+        "source": "active",
+        "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+        "initial_closed": 4,
+        "initial_net_r": 9.01767,
+        "closed": 14,
+        "net_r": 6.90615,
+        "remaining": 1,
+        "open": 2,
+        "pending": 0,
+        "status": "COLLECTING",
+        "positive_now": true
+      },
+      {
+        "model": "RS_LONG_VS_BTC_DOWN_1H",
+        "source": "active",
+        "first_positive_scan": "2026-12-15T06:16:54.552833+00:00",
+        "initial_closed": 6,
+        "initial_net_r": 0.13292,
+        "closed": 14,
+        "net_r": 0.45926,
+        "remaining": 1,
+        "open": 3,
+        "pending": 1,
+        "status": "COLLECTING",
+        "positive_now": true
+      },
+      {
+        "model": "CVD_DIVERGENCE_REV_1H",
+        "source": "active",
+        "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+        "initial_closed": 1,
+        "initial_net_r": 2.18611,
+        "closed": 2,
+        "net_r": 1.15105,
+        "remaining": 13,
+        "open": 5,
+        "pending": 1,
+        "status": "COLLECTING",
+        "positive_now": true
+      },
+      {
+        "model": "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H",
+        "source": "all_main",
+        "first_positive_scan": "2026-12-14T13:17:41.070656+00:00",
+        "initial_closed": 1,
+        "initial_net_r": 2.4233,
+        "closed": 19,
+        "net_r": 6.0062,
+        "remaining": 0,
+        "open": 1,
+        "pending": 1,
+        "status": "HISTORICAL_REFERENCE",
+        "positive_now": true
+      },
+      {
+        "model": "PUMP_FADE_SHORT_15M_1H",
+        "source": "all_main",
+        "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+        "initial_closed": 5,
+        "initial_net_r": 3.2975,
+        "closed": 170,
+        "net_r": 37.4563,
+        "remaining": 0,
+        "open": 10,
+        "pending": 5,
+        "status": "HISTORICAL_REFERENCE",
+        "positive_now": true
+      },
+      {
+        "model": "VP_SUPPORT_LONG_1H",
+        "source": "all_main",
+        "first_positive_scan": "2026-12-13T15:20:17.709823+00:00",
+        "initial_closed": 3,
+        "initial_net_r": 2.784,
+        "closed": 21,
+        "net_r": -9.0689,
+        "remaining": 0,
+        "open": 6,
+        "pending": 2,
+        "status": "HISTORICAL_REFERENCE",
+        "positive_now": false
+      },
+      {
+        "model": "VWAP_RANGE_REV_1H",
+        "source": "all_main",
+        "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+        "initial_closed": 46,
+        "initial_net_r": 6.1285,
+        "closed": 609,
+        "net_r": -109.5575,
+        "remaining": 0,
+        "open": 78,
+        "pending": 13,
+        "status": "HISTORICAL_REFERENCE",
+        "positive_now": false
+      },
+      {
+        "model": "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
+        "source": "all_main",
+        "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+        "initial_closed": 4,
+        "initial_net_r": 9.0177,
+        "closed": 14,
+        "net_r": 6.9061,
+        "remaining": 1,
+        "open": 2,
+        "pending": 0,
+        "status": "HISTORICAL_REFERENCE",
+        "positive_now": true
+      },
+      {
+        "model": "RS_LONG_VS_BTC_DOWN_1H",
+        "source": "all_main",
+        "first_positive_scan": "2026-12-15T06:16:54.552833+00:00",
+        "initial_closed": 6,
+        "initial_net_r": 0.1329,
+        "closed": 14,
+        "net_r": 0.4593,
+        "remaining": 1,
+        "open": 3,
+        "pending": 1,
+        "status": "HISTORICAL_REFERENCE",
+        "positive_now": true
+      },
+      {
+        "model": "CVD_DIVERGENCE_REV_1H",
+        "source": "all_main",
+        "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+        "initial_closed": 1,
+        "initial_net_r": 2.1861,
+        "closed": 2,
+        "net_r": 1.151,
+        "remaining": 13,
+        "open": 5,
+        "pending": 1,
+        "status": "HISTORICAL_REFERENCE",
+        "positive_now": true
+      }
+    ],
+    "automatic_live_activation": false,
+    "variants_overlap": true,
+    "selection_bias": "Selected after positive results; 15 closes is preliminary review",
+    "historical_reference_excluded_from_progress": true
+  },
+  "vwap_execution_study": {
+    "generated_ms": 1797403667132,
+    "source_model": "ROLLING_LAB_VWAP_BALANCED_SHORT_15M",
+    "source_signals": 0,
+    "current_decisions": {},
+    "arms": {
+      "CONTROL": {
+        "closed": 0,
+        "net_r": 0,
+        "open": 0,
+        "pending": 0
+      },
+      "ENTRY_GUARD": {
+        "closed": 0,
+        "net_r": 0,
+        "open": 0,
+        "pending": 0
+      },
+      "BOOK": {
+        "closed": 0,
+        "net_r": 0,
+        "open": 0,
+        "pending": 0
+      },
+      "GUARD_AND_BOOK": {
+        "closed": 0,
+        "net_r": 0,
+        "open": 0,
+        "pending": 0
+      },
+      "TIME_1H": {
+        "closed": 0,
+        "net_r": 0,
+        "open": 0,
+        "pending": 0
+      },
+      "TIME_2H": {
+        "closed": 0,
+        "net_r": 0,
+        "open": 0,
+        "pending": 0
+      },
+      "TIME_4H": {
+        "closed": 0,
+        "net_r": 0,
+        "open": 0,
+        "pending": 0
+      }
+    },
+    "book_statuses": {},
+    "entry_guard": "Maximum entry drift 0.25 signal risk, at least half the initial stop distance",
+    "book_thresholds": {
+      "max_spread_bps": 10,
+      "min_depth_each_side_usdt": 500,
+      "max_sweep_bps": 5,
+      "min_target_to_modeled_cost": 3,
+      "measured_notional_usdt": 100
+    },
+    "max_holding_bars": {
+      "CONTROL": 48,
+      "ENTRY_GUARD": 48,
+      "BOOK": 48,
+      "GUARD_AND_BOOK": 48,
+      "TIME_1H": 4,
+      "TIME_2H": 8,
+      "TIME_4H": 16
+    },
+    "funding_included": false,
+    "book_is_observation_not_fill": true,
+    "live_enabled": false,
+    "paired_against_control": {
+      "ENTRY_GUARD": {
+        "closed_pairs": 0,
+        "control_net_r": 0,
+        "variant_net_r": 0
+      },
+      "BOOK": {
+        "closed_pairs": 0,
+        "control_net_r": 0,
+        "variant_net_r": 0
+      },
+      "GUARD_AND_BOOK": {
+        "closed_pairs": 0,
+        "control_net_r": 0,
+        "variant_net_r": 0
+      },
+      "TIME_1H": {
+        "closed_pairs": 0,
+        "control_net_r": 0,
+        "variant_net_r": 0
+      },
+      "TIME_2H": {
+        "closed_pairs": 0,
+        "control_net_r": 0,
+        "variant_net_r": 0
+      },
+      "TIME_4H": {
+        "closed_pairs": 0,
+        "control_net_r": 0,
+        "variant_net_r": 0
+      }
+    }
+  },
+  "council_v3": {
+    "screened": 0,
+    "selected": 0,
+    "closed": 0,
+    "wins": 0,
+    "win_rate_pct": null,
+    "net_r_selected": 0,
+    "mean_net_r_selected": null,
+    "profit_factor": null,
+    "profit_factor_note": "UNDEFINED_NO_CLOSED",
+    "fixed_reference_pct_net_model": 0.0,
+    "max_closed_dd_pct_fixed_reference": 0.0,
+    "active_selected": 0,
+    "active_reserved_risk_pct": 0,
+    "unsettled_selected": 0,
+    "new_selected_count": 0,
+    "decisions_by_reason": {},
+    "rejected_but_won": 0,
+    "rejected_closed": 0,
+    "rejected_net_r_opportunity_cost": 0,
+    "newly_labeled_no_past_backfill": true,
+    "is_real_portfolio_result": false
+  },
+  "council_v3_no_primary": {
+    "screened": 0,
+    "selected": 0,
+    "closed": 0,
+    "wins": 0,
+    "win_rate_pct": null,
+    "net_r_selected": 0,
+    "mean_net_r_selected": null,
+    "profit_factor": null,
+    "profit_factor_note": "UNDEFINED_NO_CLOSED",
+    "fixed_reference_pct_net_model": 0.0,
+    "max_closed_dd_pct_fixed_reference": 0.0,
+    "active_selected": 0,
+    "active_reserved_risk_pct": 0,
+    "unsettled_selected": 0,
+    "new_selected_count": 0,
+    "decisions_by_reason": {},
+    "rejected_but_won": 0,
+    "rejected_closed": 0,
+    "rejected_net_r_opportunity_cost": 0,
+    "newly_labeled_no_past_backfill": true,
+    "is_real_portfolio_result": false,
+    "started_ms": 1796983447554,
+    "outer_primary_filter_required": false,
+    "council_rules_unchanged": true,
+    "per_trade_risk_pct": 1.0,
+    "total_risk_cap_pct": 2.0,
+    "target_policy": "LEGACY_FIXED_SIGNAL_TARGET",
+    "minimum_closed_for_review": 15,
+    "live_enabled": false
+  }
+}

@@ -1,0 +1,25 @@
+本地扫描仪 - 纸质报告
+最后一次通过： 16.12.2026 09:47:50 MSK
+主要投资组合： 0/15 关闭；检查前剩余时间 15.
+盈利： 0; R 结果： 0;模型结果固定 本金, %: 0
+当前纸面风险：每笔交易 1% / 总计 2%。忙： 0%，包括等待 入场.
+未来真实试点：每笔交易2%/总计4%。不活跃。没有自动启动。
+
+被拒绝的候选人 - 独立的论文结果，没有损失投资组合利润
+
+COUNCIL V3 - 旧的选择规则
+关闭： 0/15; R 结果： 0;打开并等待： 0.
+每笔交易的纸面风险为 1%，总共最多为 2%。
+
+COUNCIL V3 无初步结果 过滤 - 单独的纸张检查
+关闭： 0/15; R 结果： 0;活跃： 0.
+
+实验 - 单独的期刊
+MTF_LAB_WEEKLY_FLIP_SHORT_1H: 关闭=28, 打开=4，期望=0，结果R=-10.6253
+
+积极研究： {'registered': 1341, 'closed': 881, 'wins': 430, 'losses': 451, 'win_rate_pct': 48.81, 'net_r': -88.69767, 'mean_net_r': -0.10068, 'profit_factor': 0.806, 'profit_factor_note': None, 'max_closed_dd_r': 127.82051, 'open': 149, 'pending': 26, 'invalid': 285, 'unverifiable': 0, 'uncertain_result_count': 0}
+存档： {'registered': 0, 'closed': 0, 'wins': 0, 'losses': 0, 'win_rate_pct': None, 'net_r': 0.0, 'mean_net_r': None, 'profit_factor': None, 'profit_factor_note': 'UNDEFINED_NO_CLOSED_TRADES', 'max_closed_dd_r': 0.0, 'open': 0, 'pending': 0, 'invalid': 0, 'unverifiable': 0, 'uncertain_result_count': 0}
+
+延误 入场、费用、取消原因和 BTC 模式：scanner_diagnostics.json
+佣金和模型滑点已包含在 R 结果中。不考虑资金。
+重叠研究交易结果的总和不等于投资组合回报。

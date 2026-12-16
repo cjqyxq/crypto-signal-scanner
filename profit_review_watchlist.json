@@ -1,0 +1,111 @@
+{
+  "created_utc": "2026-12-10T00:00:00+00:00",
+  "target_closed": 15,
+  "variants": {
+    "active/PUMP_FADE_SHORT_15M_1H": {
+      "model": "PUMP_FADE_SHORT_15M_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 5,
+      "initial_net_r": 3.29754
+    },
+    "active/VWAP_RANGE_REV_1H": {
+      "model": "VWAP_RANGE_REV_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 46,
+      "initial_net_r": 6.12852
+    },
+    "all_main/PUMP_FADE_SHORT_15M_1H": {
+      "model": "PUMP_FADE_SHORT_15M_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 5,
+      "initial_net_r": 3.2975
+    },
+    "all_main/VWAP_RANGE_REV_1H": {
+      "model": "VWAP_RANGE_REV_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-11T16:53:55.260423+00:00",
+      "initial_closed": 46,
+      "initial_net_r": 6.1285
+    },
+    "active/VP_SUPPORT_LONG_1H": {
+      "model": "VP_SUPPORT_LONG_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-13T15:20:17.709823+00:00",
+      "initial_closed": 3,
+      "initial_net_r": 2.78405
+    },
+    "all_main/VP_SUPPORT_LONG_1H": {
+      "model": "VP_SUPPORT_LONG_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-13T15:20:17.709823+00:00",
+      "initial_closed": 3,
+      "initial_net_r": 2.784
+    },
+    "active/OI_PRICE_EXPANSION_REAL_OI_SHORT_1H": {
+      "model": "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-14T13:17:41.070656+00:00",
+      "initial_closed": 1,
+      "initial_net_r": 2.42332
+    },
+    "all_main/OI_PRICE_EXPANSION_REAL_OI_SHORT_1H": {
+      "model": "OI_PRICE_EXPANSION_REAL_OI_SHORT_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-14T13:17:41.070656+00:00",
+      "initial_closed": 1,
+      "initial_net_r": 2.4233
+    },
+    "active/CVD_DIVERGENCE_REV_1H": {
+      "model": "CVD_DIVERGENCE_REV_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+      "initial_closed": 1,
+      "initial_net_r": 2.18611
+    },
+    "active/OI_PRICE_EXPANSION_PROXY_SHORT_1H": {
+      "model": "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+      "initial_closed": 4,
+      "initial_net_r": 9.01767
+    },
+    "all_main/CVD_DIVERGENCE_REV_1H": {
+      "model": "CVD_DIVERGENCE_REV_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+      "initial_closed": 1,
+      "initial_net_r": 2.1861
+    },
+    "all_main/OI_PRICE_EXPANSION_PROXY_SHORT_1H": {
+      "model": "OI_PRICE_EXPANSION_PROXY_SHORT_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-14T23:18:10.250343+00:00",
+      "initial_closed": 4,
+      "initial_net_r": 9.0177
+    },
+    "active/RS_LONG_VS_BTC_DOWN_1H": {
+      "model": "RS_LONG_VS_BTC_DOWN_1H",
+      "source": "active",
+      "first_positive_scan": "2026-12-15T06:16:54.552833+00:00",
+      "initial_closed": 6,
+      "initial_net_r": 0.13292
+    },
+    "all_main/RS_LONG_VS_BTC_DOWN_1H": {
+      "model": "RS_LONG_VS_BTC_DOWN_1H",
+      "source": "all_main",
+      "first_positive_scan": "2026-12-15T06:16:54.552833+00:00",
+      "initial_closed": 6,
+      "initial_net_r": 0.1329
+    },
+    "experiments/MTF_LAB_WEEKLY_FLIP_SHORT_1H": {
+      "model": "MTF_LAB_WEEKLY_FLIP_SHORT_1H",
+      "source": "experiments",
+      "first_positive_scan": "2026-12-15T07:16:45.414359+00:00",
+      "initial_closed": 5,
+      "initial_net_r": 0.8097
+    }
+  }
+}
